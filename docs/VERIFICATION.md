@@ -17,6 +17,7 @@ No real vault is involved. They ran offline, in a sandbox with disposable home d
 | `hermes plugins validate` on the plugin directory, same three Hermes versions, offline | 15 of 15 checks passed, no warnings, security scan "safe" |
 | `hermes plugins validate --install-deps`, Hermes `main` at `a58c96e`, with network | 15 of 15 checks passed, no warnings |
 | `hermes plugins install` from a local clone at the pinned commit into a fresh Hermes home, with network | installed and enabled; installed files identical to the commit |
+| README setup steps 1 and 2 from the public repository into a fresh Hermes home: `hermes plugins install spaghetticodez/kpxc-courier#kpxc-courier --enable`, then the venv with `pip install --require-hashes` from PyPI | installed and enabled; installed files identical to the commit; pip installed the three pinned wheels; the helper started and reported the missing pairing |
 
 What they cover:
 
@@ -67,7 +68,6 @@ rotation was not repeated on 0.3.0.
 
 ## Not tested
 
-- Installing the plugin from its GitHub address. Every install so far was from a local clone.
 - The aarch64 and musl wheels listed in `requirements.txt` (only the x86_64 glibc wheels were installed).
 - Python versions other than 3.14. The helper refuses them.
 - KeePassXC versions other than 2.7.12 and 2.8.0, and Flatpak or Snap builds, whose socket location
