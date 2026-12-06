@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Static drift check: does a Hermes source tree still match what this plugin relies on?
+
+Run it after every ``hermes update``::
+
+    python3 scripts/hermes_drift_check.py [--hermes-source ~/.hermes/hermes-agent]
+
+Hermes is never imported, so no secret source, plugin or helper runs. Each check prints one
+fixed line; file contents are never echoed. Exit 0 = all pass, 1 = drift, 2 = not a source tree.
+
+``command_parser`` executes Hermes' two pure dotenv-parsing functions on synthetic vectors, after
+refusing any import, dunder access or call outside a small allowlist. That is a shape guard for
+the operator's own installed tree, not a sandbox for untrusted code.
+"""
+import argparse
+import ast
+import os
+from pathlib import Path
+import re
+import sys
+
+MAX_SOURCE = 2 * 1024 * 1024
+BASE = "agent/secret_sources/base.py"
+COMMAND = "agent/secret_sources/command.py"
+REDACT = "agent/redact.py"
+SECRET_REDACTION = "agent/redact_secret_sources.py"
+ENV_LOADER = "hermes_cli/env_loader.py"
+# The plugin maps the helper's failure categories onto these (kpxc-courier/courier.py).
+REQUIRED_ERROR_KINDS = ("AUTH_FAILED", "BINARY_MISSING", "INTERNAL", "NETWORK", "REF_INVALID", "TIMEOUT")
+# Byte-for-byte what the helper's ``read`` prints, and what Hermes must parse back.
+PARSER_VECTORS = (
+    ('FIXTURE_API_KEY="plain-value"\n', {"FIXTURE_API_KEY": "plain-value"}),
+    ('FIXTURE_API_KEY=" padded value "\n', {"FIXTURE_API_KEY": " padded value "}),
+    ('FIXTURE_TOKEN="in"ner"\nOTHER_KEY_2="it\'s"\n', {"FIXTURE_TOKEN": 'in"ner', "OTHER_KEY_2": "it's"}),
+)
+PARSER_FUNCTIONS = ("unquote_dotenv_value", "_parse_dotenv_map")
+ALLOWED_CALLS = {"len", "isinstance", "str", "dict", "unquote_dotenv_value"}
+SAFE_BUILTINS = {"len": len, "isinstance": isinstance, "str": str, "dict": dict}
+
+
+class Drift(Exception):
+    """A check failed; the message is fixed text, never source contents."""
+
+
+def default_source():
+    return Path(os.path.expanduser("~")) / ".hermes" / "hermes-agent"
+
+
+def parse(root, relative):
+    path = Path(root) / relative
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_SOURCE:
+            raise Drift(f"{relative} is missing or oversized")
+        return ast.parse(path.read_bytes().decode("utf-8"), filename=relative)
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        raise Drift(f"{relative} could not be read or parsed") from None
+
+
+def top_level(tree, kind, name):
+    return next((node for node in tree.body if isinstance(node, kind) and node.name == name), None)
+
+
+def assigned(tree, name):
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == name):
+            return node.value
+    return None
+
+
+def check_api_version(root):
+    value = assigned(parse(root, BASE), "SECRET_SOURCE_API_VERSION")
+    if not (isinstance(value, ast.Constant) and value.value == 1):
+        raise Drift("SECRET_SOURCE_API_VERSION is no longer 1; re-run the plugin suite on this Hermes")
+
+
+def check_error_kinds(root):
+    enum = top_level(parse(root, BASE), ast.ClassDef, "ErrorKind")
+    members = {target.id for node in (enum.body if enum else ()) if isinstance(node, ast.Assign)
+               for target in node.targets if isinstance(target, ast.Name)}
+    missing = [name for name in REQUIRED_ERROR_KINDS if name not in members]
+    if missing:
+        raise Drift("ErrorKind lacks " + ", ".join(missing))
+
+
+def _refuse_unexpected(function):
+    for node in ast.walk(function):
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.Lambda)):
+            raise Drift("dotenv parser changed shape (unexpected statement)")
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            raise Drift("dotenv parser changed shape (dunder access)")
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id not in ALLOWED_CALLS):
+            raise Drift("dotenv parser changed shape (unexpected call)")
+
+
+def check_command_parser(root):
+    tree = parse(root, COMMAND)
+    reads_timeout = any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get"
+        and node.args and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "helper_timeout_seconds" for node in ast.walk(tree))
+    if not reads_timeout:
+        raise Drift("secrets.command no longer reads helper_timeout_seconds")
+    pattern = assigned(tree, "_ENV_LINE")
+    if not (isinstance(pattern, ast.Call) and len(pattern.args) == 1
+            and isinstance(pattern.args[0], ast.Constant) and isinstance(pattern.args[0].value, str)):
+        raise Drift("dotenv line pattern changed shape")
+    functions = [top_level(tree, ast.FunctionDef, name) for name in PARSER_FUNCTIONS]
+    if None in functions:
+        raise Drift("dotenv parser functions are missing")
+    for function in functions:
+        _refuse_unexpected(function)
+        function.decorator_list, function.returns = [], None  # fresh tree per call; nothing else runs
+    namespace = {"__builtins__": SAFE_BUILTINS, "_ENV_LINE": re.compile(pattern.args[0].value)}
+    module = ast.Module(body=list(functions), type_ignores=[])
+    try:
+        exec(compile(ast.fix_missing_locations(module), COMMAND, "exec"), namespace)  # noqa: S102
+        parsed = [namespace["_parse_dotenv_map"](raw) for raw, _expected in PARSER_VECTORS]
+    except Exception:
+        raise Drift("dotenv parser raised on env-helper output") from None
+    if parsed != [expected for _raw, expected in PARSER_VECTORS]:
+        raise Drift("dotenv parser no longer returns env-helper values exactly")
+
+
+def _calls(tree, name):
+    return any(isinstance(node, ast.Call) and (
+        (isinstance(node.func, ast.Name) and node.func.id == name)
+        or (isinstance(node.func, ast.Attribute) and node.func.attr == name)) for node in ast.walk(tree))
+
+
+def upstream_redaction_missing(root):
+    """None when exact redaction of applied secret-source values (Hermes 0.23.2+) is wired end to end,
+    else what is missing."""
+    try:
+        module = parse(root, SECRET_REDACTION)
+        loader = parse(root, ENV_LOADER)
+        scrub = top_level(parse(root, REDACT), ast.FunctionDef, "redact_sensitive_text")
+    except Drift:
+        return "agent/redact_secret_sources.py or hermes_cli/env_loader.py is absent"
+    for name in ("publish_secret_source_values", "redact_secret_source_values"):
+        if top_level(module, ast.FunctionDef, name) is None:
+            return f"agent.redact_secret_sources.{name} is gone"
+    if not _calls(loader, "publish_secret_source_values"):
+        return "the env loader no longer publishes applied secret-source values"
+    if scrub is None or not _calls(scrub, "redact_secret_source_values"):
+        return "redact_sensitive_text no longer scrubs secret-source values"
+    return None
+
+
+def check_exact_redaction(root):
+    missing = upstream_redaction_missing(root)
+    if missing is not None:
+        raise Drift(f"no exact redaction of secret-source values: {missing}. Update Hermes to 0.23.2 or later")
+
+
+CHECKS = (("api_version", check_api_version), ("error_kinds", check_error_kinds),
+          ("command_parser", check_command_parser), ("exact_redaction", check_exact_redaction))
+
+
+def run(root):
+    report = []
+    for name, check in CHECKS:
+        try:
+            check(root)
+        except Drift as exc:
+            report.append((name, False, str(exc)))
+        except Exception as exc:  # a checker bug is drift to investigate, never a silent pass
+            report.append((name, False, f"checker error ({type(exc).__name__})"))
+        else:
+            report.append((name, True, ""))
+    return report
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="hermes_drift_check.py",
+                                     description="Static drift check of a Hermes source tree")
+    parser.add_argument("--hermes-source", type=Path, default=default_source(),
+                        help="Hermes source checkout (default: ~/.hermes/hermes-agent)")
+    args = parser.parse_args(argv)
+    root = args.hermes_source.expanduser()
+    if not (root / "agent" / "secret_sources").is_dir():
+        print("hermes-drift-check: not a Hermes source tree.", file=sys.stderr)
+        return 2
+    print(f"Hermes source: {root}")
+    report = run(root)
+    for name, ok, detail in report:
+        print(f"PASS {name}" if ok else f"FAIL {name}: {detail}")
+    return 0 if all(ok for _name, ok, _detail in report) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

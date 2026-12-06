@@ -1,0 +1,80 @@
+# What was tested
+
+This page says what was run, on which versions, and what was not. A passing test against a synthetic
+socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
+
+## Automated tests (version 0.3.0)
+
+The tests talk to a synthetic KeePassXC Browser Integration server on a real encrypted AF_UNIX socket.
+No real vault is involved. They ran offline, in a sandbox with disposable home directories.
+
+| Run | Result |
+|---|---|
+| All tests on Hermes 0.23.2 (the declared floor) | 297 passed |
+| All tests on Hermes 0.23.6 | 297 passed |
+| All tests on Hermes `main` at `a58c96e` (2026-12-06) | 297 passed |
+| Helper tests with no Hermes installed | 203 passed, 12 skipped (the skipped ones need Hermes) |
+| `hermes plugins validate` on the plugin directory, same three Hermes versions, offline | 15 of 15 checks passed, no warnings, security scan "safe" |
+| `hermes plugins validate --install-deps`, Hermes `main` at `a58c96e`, with network | 15 of 15 checks passed, no warnings |
+| `hermes plugins install` from a local clone at the pinned commit into a fresh Hermes home, with network | installed and enabled; installed files identical to the commit |
+
+What they cover:
+
+- **Helper:** the encrypted protocol (key exchange, nonce and MAC checks, framing, size limits, one
+  deadline), 21 kinds of malformed or hostile reply, pairing and key rotation, the private state files
+  (modes, ownership, symlinks, FIFOs, concurrent replacement), UUID-only selection, all-or-nothing
+  delivery, the receipts, the KeePassXC 2.8.0 guard, and that the helper starts from the plugin
+  directory under `python -I -B` without importing Hermes or writing bytecode.
+- **Plugin:** Hermes' own secret-source conformance kit, strict parsing of the helper's output, the
+  child process's closed stdin and filtered environment, timeouts, the mapping of every failure
+  category to a Hermes error kind and hint, and that a copy of the plugin directory alone is enough
+  to read.
+- **Setup file:** `helper/requirements.txt` resolves offline with `pip --require-hashes` against the
+  three tested wheels (a dry run), and pip refuses it when one hash is altered.
+
+## Real KeePassXC window (version 0.3.0)
+
+Run on 2026-12-06 by a person clicking the real dialogs, in a disposable KeePassXC profile with a
+synthetic database, on KeePassXC 2.8.0 (Arch package 2.8.0-4, Qt 6, Wayland). The plugin directory was
+taken from the commit and placed at `<profile home>/plugins/kpxc-courier`; the helper ran from there on
+a venv built from `helper/requirements.txt`:
+
+- pairing through the real association dialog;
+- refusal on 2.8.0 until `entries_have_urls` is set, with the window staying alive;
+- entry access through `consent` (Remember + Allow), then a read in about 0.06 s;
+- refusal while the database is locked, and a working read after unlocking;
+- remembered access surviving a KeePassXC restart, with no new dialog;
+- a control: with the statement set wrongly and an entry without a URL, KeePassXC 2.8.0 crashed as
+  described in its issue 13865, and the helper reported a failure.
+
+In the same session the plugin ran under an unmodified Hermes (`main` at `a58c96e`) in a disposable
+profile home, with the helper talking to that real window:
+
+- Hermes found the plugin, loaded the value at startup and printed
+  `KeePassXC (kpxc-courier): applied 1 secret`;
+- the value was redacted from text passed through Hermes' redaction, and appeared in no output;
+- PyNaCl and the helper's code were not loaded into the Hermes process, and no bytecode was written
+  into `helper/`;
+- with the database locked, nothing was applied and Hermes printed the `locked` failure with the exact
+  helper command as the hint.
+
+Since that day the author's own Hermes gateway runs 0.3.0 against a real vault. The plugin was installed
+there with `hermes plugins install` from a local clone at the pinned commit; the installed files matched
+the commit byte for byte.
+
+Earlier versions passed the same kind of window run on KeePassXC 2.7.12, including key rotation. Key
+rotation was not repeated on 0.3.0.
+
+## Not tested
+
+- Installing the plugin from its GitHub address. Every install so far was from a local clone.
+- The aarch64 and musl wheels listed in `requirements.txt` (only the x86_64 glibc wheels were installed).
+- Python versions other than 3.14. The helper refuses them.
+- KeePassXC versions other than 2.7.12 and 2.8.0, and Flatpak or Snap builds, whose socket location
+  may differ.
+- macOS and Windows. The helper refuses them.
+- Several Hermes profiles reading at once from one real KeePassXC window.
+
+## Review
+
+The code was reviewed by its author only. No independent security review has taken place.

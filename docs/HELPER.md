@@ -1,0 +1,197 @@
+# Helper guide
+
+The helper is the part of `kpxc-courier` that talks to KeePassXC. It lives in the plugin's `helper/`
+directory, runs as a separate short-lived process on a Python environment of your own, and never
+imports Hermes. The pairing key and the encrypted Browser Integration protocol stay in that process;
+Hermes receives only the final values.
+
+Setup is in the [plugin README](../kpxc-courier/README.md#setup). This page covers the rest.
+
+## Running it
+
+```sh
+<venv>/bin/python -I -B <plugin dir>/helper <action> --home <profile home>
+```
+
+- `<venv>` is the environment you created from `helper/requirements.txt`.
+- `<plugin dir>` is `<profile home>/plugins/kpxc-courier`.
+- `-I` makes Python ignore an inherited `PYTHONPATH` and the user site directory. `-B` keeps bytecode
+  out of the plugin directory.
+- `--home` is always explicit. Each profile has its own `env.json` and pairing in its own home; a
+  pairing copied from another home is refused.
+
+The examples below use the shell function from the README:
+
+```sh
+kpxc() { ~/.local/share/kpxc-courier-venv/bin/python -I -B ~/.hermes/plugins/kpxc-courier/helper "$@"; }
+```
+
+| Action | What it does | KeePassXC dialog |
+|---|---|---|
+| `associate` | Pairs this profile home with the active database | Yes (120 s) |
+| `associate --replace` | Rotates the pairing key ([below](#rotate-the-pairing-key)) | Yes (120 s) |
+| `consent` | Reads every mapped entry once so you can tick **Remember** and **Allow**; prints no values | Per entry (120 s) |
+| `status` | Verifies pairing and group; shows the last success and failure; never reads an entry | No |
+| `read` | Prints `NAME="value"` lines, all or none. This is what the plugin runs | No, if access was remembered |
+| `remove` | Deletes the local pairing file | No |
+
+Only fixed diagnostics go to stderr: a category text, never a value, a path or KeePassXC's own error text.
+
+## The mapping file
+
+`<profile home>/keepassxc/env.json`. The directory must be mode `0700` and the file `0600`, owned by
+you, a regular file and not a symlink.
+
+```json
+{
+  "enabled": true,
+  "group": "Hermes",
+  "group_uuid": "<32-hex group uuid>",
+  "timeout_seconds": 3,
+  "entries_have_urls": true,
+  "map": {
+    "OPENROUTER_API_KEY": {"uuid": "<32-hex entry uuid>", "field": "password"}
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `enabled` | Must be `true` |
+| `group`, `group_uuid` | Exact name and UUID of the one dedicated group. Exactly one group of that name may exist |
+| `map` | 1 to 32 environment variable names, each with an entry UUID (32 lowercase hex) and `"field": "password"` |
+| `timeout_seconds` | Deadline for one `read` or `status`, above 0 and at most 10. Default 3 |
+| `entries_have_urls` | Your statement that every mapped entry has a URL. Needed on KeePassXC 2.8.0 only ([below](#keepassxc-280-mapped-entries-need-a-url)) |
+
+Entries are selected by UUID, never by URL or title; see [UUID selection](UUID_SELECTION.md).
+
+## Rotate the pairing key
+
+Keep the same database active and unlocked in KeePassXC and run:
+
+```sh
+kpxc associate --replace --home ~/.hermes
+```
+
+- The current pairing is checked first. If another database is active, the command stops before
+  KeePassXC shows a dialog.
+- Approve the new request and give it a name. The new pairing must belong to the same database and
+  pass KeePassXC's own check. Only then does it replace the old one, atomically. If you deny the
+  dialog, it times out or any check fails, the old pairing stays in place and keeps working.
+- With a **new name**, the old key still works in KeePassXC until you remove it under Database
+  Settings > Browser Integration. With the **same name**, KeePassXC overwrote the old key and there
+  is nothing to remove.
+- If the database changes while the dialog is open, the command refuses locally. The new key then
+  sits in that other database; remove it there.
+- A crash between KeePassXC saving the key and the local file swap leaves the old file. With a new
+  name it still works; with the same name KeePassXC already overwrote it and you must pair again.
+- Remembered entry access is stored by KeePassXC, not in the pairing key, so no new **Allow** is needed.
+
+## Behaviour and limits
+
+- **Startup only.** Hermes runs the helper when it starts or loads a profile. Locking KeePassXC blocks
+  the next load, not values already loaded into a running Hermes.
+- **All or nothing.** If any mapped entry fails a check (locked GUI, revoked pairing, wrong or
+  duplicate group, extra entry, invalid reply, timeout), nothing is printed and Hermes applies no
+  value. Hermes keeps running.
+- **Receipts.** A failed `read` writes `<profile home>/keepassxc/read-failure.json` (mode `0600`) with
+  only a category, an exit code and a time. The next successful `read` removes it before printing
+  any value, then writes `read-success.json` with a count and a time. `status` prints both. A receipt
+  that is unsafe (wrong owner or mode, a symlink, unexpected content) is never echoed.
+- **Python 3.14 only.** On any other minor version the helper exits before a read, so a venv pointed
+  at a newer interpreter fails with a clear message instead of doing something untested. A venv whose
+  interpreter was **removed** cannot start at all, for example after your distribution moves past
+  3.14. The plugin then reports that the helper interpreter is not configured, and Hermes loads no
+  keys. After a system upgrade run
+  `<venv>/bin/python --version`; if it fails, create the venv again from any Python 3.14 and
+  `requirements.txt`. `env.json`, the pairing and the remembered entry access are kept.
+- **Printable ASCII values only.** The line format cannot carry CR, LF or NUL, and Hermes strips
+  non-ASCII characters from `*_API_KEY`, `*_TOKEN`, `*_SECRET` and `*_KEY` variables. The helper
+  refuses such values instead of letting them be silently changed.
+- **Time.** A warm read takes about 50 ms; allow up to about a second for a cold start.
+- **Existing values win.** A name that is already set in the profile's `.env` or in the environment
+  keeps that value unless `override_existing: true` is set for the secret source. `status` warns
+  about each such name.
+- **Not a vault ACL.** The group and UUID checks narrow what the helper accepts. They do not bind
+  anyone else who holds this profile's pairing key. KeePassXC remembers entry access per entry and
+  website host, not per pairing, so a process with the key can ask KeePassXC for any host and receive
+  entries already allowed for that host, in every group that is not restricted, including entries
+  you allowed for your browser. KeePassXC's own limit is the per-group setting that restricts a group
+  to one browser key: set on your personal groups, it keeps them out of reach of a copied Hermes
+  key. This was read from the KeePassXC source and has not been checked in the GUI.
+- **The pairing file is readable by Hermes' own tools.** Hermes' read-deny list does not cover
+  `<profile home>/keepassxc/association.json`, and a plugin cannot add paths to it. The terminal
+  tool can read any of these files anyway. Keep approvals on and treat the file as a credential.
+- **One KeePassXC plugin per home.** Every action refuses before any socket I/O if `config.yaml`
+  enables `secrets.keepassxc` or `vault.keepassxc` (sections of a different KeePassXC plugin that
+  would use the same pairing), or if `config.yaml` is a symlink or too ambiguous to check.
+
+### KeePassXC 2.8.0: mapped entries need a URL
+
+KeePassXC 2.8.0 crashes when a lookup by UUID matches an entry that has no URL and no additional
+URLs ([KeePassXC issue 13865](https://github.com/keepassxreboot/keepassxc/issues/13865)). Every
+Hermes start runs `read`, so one such entry takes the unlocked KeePassXC window down at each start.
+A fix is planned for KeePassXC 2.8.1.
+
+The helper reads the KeePassXC version from the authenticated reply. On 2.8.0, `read`, `consent`
+and `status` refuse with the category `keepassxc_bug` before any entry lookup, until you state
+that the entries are safe:
+
+1. In KeePassXC, give every mapped entry a URL. Any value works; `https://kpxc-courier.invalid/`
+   can never match a real page.
+2. Add `"entries_have_urls": true` to `env.json`.
+
+The key is your statement, not a check: the protocol cannot tell the helper whether an entry has a
+URL without the lookup that crashes. An entry mapped later without a URL brings the crash back.
+`status` repeats that warning on 2.8.0. Other KeePassXC versions ignore the key.
+
+## Without the plugin: `secrets.command`
+
+Hermes' built-in command source can run the same helper. Install the plugin for its files but leave
+`secrets.kpxc_courier` disabled, and use absolute paths:
+
+```yaml
+secrets:
+  command:
+    enabled: true
+    command: "/home/me/.local/share/kpxc-courier-venv/bin/python -I -B /home/me/.hermes/plugins/kpxc-courier/helper read --notify --home /home/me/.hermes"
+    helper_timeout_seconds: 5
+```
+
+Hermes logs only an exit code in this mode, so `--notify` is useful here: when the read fails it shows
+a desktop notification through `/usr/bin/notify-send` with fixed text (the category, never a value
+or path). The notice has a 1 s limit and cannot change the result. Use one mode per profile, not both.
+
+## After a Hermes update
+
+Run the static drift check from a checkout of this repository:
+
+```sh
+python3 -I scripts/hermes_drift_check.py --hermes-source ~/.hermes/hermes-agent
+```
+
+It reads the Hermes source tree without importing Hermes and prints one `PASS` or `FAIL` line per
+check. Exit 0 means no drift, 1 means drift, 2 means the path is not a Hermes source tree.
+
+| Check | Fails when |
+|---|---|
+| `api_version` | Hermes' secret-source API version is no longer 1 |
+| `error_kinds` | An error kind the plugin maps to is gone |
+| `command_parser` | `secrets.command` stops reading `helper_timeout_seconds`, or no longer parses the helper's exact output back to the same values |
+| `exact_redaction` | Hermes no longer exact-redacts applied secret-source values end to end |
+
+`command_parser` runs Hermes' two pure dotenv-parsing functions on synthetic values. It first refuses
+imports, dunder access and unexpected calls; this is a shape guard for your own installed tree, not
+a sandbox.
+
+## Remove
+
+```sh
+kpxc remove --home ~/.hermes
+hermes plugins remove kpxc-courier
+rm -r ~/.local/share/kpxc-courier-venv
+```
+
+Then remove the key in KeePassXC (Database Settings > Browser Integration), delete the
+`secrets.kpxc_courier` block from `config.yaml`, and delete `~/.hermes/keepassxc/` if you no longer
+need the mapping.

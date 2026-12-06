@@ -1,0 +1,19 @@
+# Lint configuration only. Nothing here is built or installed: the plugin is the kpxc-courier/
+# directory, and its helper runs from kpxc-courier/helper/ on the user's own venv.
+
+# Hermes' own lint selection (PLW1514 explicit text encoding, blocking calls in async code)
+# plus pyflakes/pycodestyle errors; tests are exempt from the Hermes rules, as in Hermes.
+[tool.ruff]
+preview = true  # PLW1514 is a preview rule
+line-length = 120
+extend-exclude = ["build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "PLW1514", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC251"]
+
+[tool.ruff.lint.per-file-ignores]
+# Hermes rules do not apply to tests (as in Hermes). The E/F style codes are long-standing test
+# conventions: fixtures imported for use (F811), shared fixture re-exports (F401), long literals.
+"tests/**" = ["PLW1514", "ASYNC210", "ASYNC220", "ASYNC221", "ASYNC251",
+              "F811", "F401", "F841", "E501", "E306", "E702"]
+"kpxc-courier/__init__.py" = ["F401"]  # directory-plugin entry point re-exports register

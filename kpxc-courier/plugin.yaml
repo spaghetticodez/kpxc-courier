@@ -1,0 +1,18 @@
+manifest_version: 2
+name: kpxc-courier
+version: 0.3.0
+description: >-
+  Unofficial KeePassXC secret source for Hermes: a separate helper reads mapped entries from the
+  unlocked KeePassXC GUI over its local Browser Integration socket and Hermes receives only the values.
+author: spaghetticodez
+license: MIT
+homepage: https://github.com/spaghetticodez/kpxc-courier
+kind: standalone
+# Sidecar pattern: Hermes installs nothing for this plugin. The helper in helper/ runs on the
+# interpreter of the user's own venv, which holds only the packages in helper/requirements.txt.
+python_runtime: external
+requires_hermes: ">=0.23.2"
+tags:
+  - secrets
+  - keepassxc
+  - credentials
