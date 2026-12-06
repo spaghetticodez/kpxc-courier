@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change to the plugin or the helper.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The plugin does one thing: it loads mapped KeePassXC entries into environment variables when
+        Hermes starts. Requests that keep that scope are the easiest to accept.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like to change
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead

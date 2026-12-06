@@ -1,0 +1,83 @@
+name: Bug report
+description: Keys are not loaded, the helper fails, or something behaves differently from the README.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste secrets.** No API keys, no vault contents, and nothing from
+        `<profile home>/keepassxc/association.json` (it holds the pairing key).
+        Entry and group UUIDs, variable names and the helper's `status` output are safe to share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Failure category
+      description: "From the Hermes log line `KeePassXC read failed: <category>` or from the helper's `status` action."
+      options:
+        - none shown
+        - locked
+        - unavailable
+        - association
+        - state
+        - scope
+        - config
+        - timeout
+        - protocol
+        - dependency
+        - platform
+        - conflict
+        - keepassxc_bug
+        - internal
+        - helper interpreter is not configured
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Helper status output
+      description: |
+        Output of `<venv>/bin/python -I -B <plugin dir>/helper status --home <profile home>`.
+        It prints no values.
+      render: text
+  - type: input
+    id: plugin
+    attributes:
+      label: kpxc-courier version or commit
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: hermes
+    attributes:
+      label: Hermes version
+      placeholder: "0.23.6"
+    validations:
+      required: true
+  - type: input
+    id: keepassxc
+    attributes:
+      label: KeePassXC version and how it was installed
+      placeholder: "2.8.0, Arch package"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Linux distribution and the venv's Python version
+      placeholder: "Arch Linux, Python 3.14.10"
+    validations:
+      required: true
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Before submitting
+      options:
+        - label: This report contains no API keys, vault contents or pairing key.
+          required: true
