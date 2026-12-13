@@ -3,7 +3,34 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
-## In development: guided mapping (not released)
+## In development: native commands (not released)
+
+Isolated Python 3.14 runs on 2026-12-13, using disposable profiles and synthetic entries:
+
+| Environment | Full suite |
+|---|---|
+| Hermes `05862f9e402` | 528 passed, 3 expected failures |
+| Hermes 1.0.3 | 528 passed, 3 expected failures |
+| Hermes 0.23.2 | 531 passed, 10 upstream deprecation warnings |
+| Helper without Hermes | 311 passed, 15 Hermes-dependent skips |
+
+The three expected failures remain specific to stock `secrets.command`. After the full runs,
+the validator flagged a status-message regex as an environment dump. The regex now groups the
+optional second location. Four new tests cover the accepted locations and rejection of others;
+the package test now requires a `safe` scan. The final CLI, package and integration rerun passed
+79 tests on each Hermes version. Offline validation on `05862f9e402` passed all 15 checks without
+warnings and detected the secret source, CLI and slash command registrations.
+
+Separate stock-core probes exercised 42 CLI starts across those versions with the packaged helper
+and a synthetic socket. They checked enabled and disabled sources, inspection, help, rejected
+commands and edits with and without a terminal. Discovery could read entries even when the command
+was subsequently rejected. Threaded dispatch under multiplexed profile scopes used the candidate
+plugin and a counting helper: 384 calls across both discovery orders, before and after rediscovery,
+with the correct local receipt or no response for remote or missing platform context. There were
+no additional helper calls during slash dispatch. This is not a real desktop, chat transport or
+KeePassXC consent test.
+
+## In development: guided mapping (earlier checkpoint)
 
 Full offline runs on 2026-12-13 with Python 3.14 and disposable profiles:
 

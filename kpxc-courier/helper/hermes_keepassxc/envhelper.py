@@ -89,7 +89,8 @@ def _valid_time(value):
 
 def validate_receipt(body):
     if (not isinstance(body, dict) or set(body) != {"version", "category", "exit", "time"}
-            or body.get("version") != 1 or body.get("exit") not in (2, 3)
+            or type(body["version"]) is not int or body["version"] != 1
+            or type(body["exit"]) is not int or body["exit"] not in (2, 3)
             or not isinstance(body.get("category"), str) or body["category"] not in RECEIPT_CATEGORIES
             or not _valid_time(body.get("time"))):
         raise KeePassError("state")
@@ -98,7 +99,8 @@ def validate_receipt(body):
 
 def validate_success(body):
     count = body.get("count") if isinstance(body, dict) else None
-    if (not isinstance(body, dict) or set(body) != {"version", "count", "time"} or body.get("version") != 1
+    if (not isinstance(body, dict) or set(body) != {"version", "count", "time"}
+            or type(body["version"]) is not int or body["version"] != 1
             or isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_MAPPED
             or not _valid_time(body.get("time"))):
         raise KeePassError("state")

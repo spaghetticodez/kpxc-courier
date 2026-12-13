@@ -77,3 +77,45 @@ def test_an_installed_copy_of_the_plugin_directory_is_self_contained(paired, tmp
                           capture_output=True, text=True, cwd="/", timeout=30,
                           env={"XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"]})
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, f'FIXTURE_API_KEY="{SYNTHETIC}"\n', "")
+
+
+@pytest.mark.platforms("linux")
+def test_manual_cli_round_trip_real_helper(paired, monkeypatch, capsys):
+    import argparse
+    import hermes_cli.config
+    import hermes_constants
+    import io
+
+    home, start = paired
+    server = start()
+    server.version = "2.8.0"
+    parser = argparse.ArgumentParser()
+    courier.setup_cli(parser)
+    monkeypatch.setattr(hermes_constants, "get_hermes_home", lambda: home)
+    monkeypatch.setattr(hermes_cli.config, "load_config", lambda: {"secrets": {"kpxc_courier": CONFIG}})
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+
+    def invoke(*args, expected=0):
+        rc = courier.cli_main(parser.parse_args(args))
+        out, err = capsys.readouterr()
+        assert rc == expected and SYNTHETIC not in out + err and str(home) not in out + err
+        return err if expected else out
+
+    first = ("map", "add", "EXAMPLE_KEY", fixture.ENTRY)
+    assert "--group" in invoke(*first, expected=2)
+    assert "--entries-have-urls" in invoke(*first, "--group", "Dedicated", expected=2)
+    assert "get-logins" not in server.actions
+    assert "approved" in invoke(*first, "--group", "Dedicated", "--entries-have-urls")
+    assert "already mapped" in invoke(*first, expected=2)
+    assert "last" in invoke("map", "remove", "EXAMPLE_KEY", expected=2)
+    before = list(server.actions)
+    assert "no keys" in invoke("map", "add", "NEXT_KEY", "e" * 32, "--no-consent", "--entries-have-urls")
+    assert "not approved yet" in invoke("map", "list") and server.actions == before
+    assert "NEXT_KEY" in invoke("status")
+    assert "2 configured" in invoke("consent")
+    assert "Removed NEXT_KEY" in invoke("map", "remove", "NEXT_KEY")
+    assert "ready" in invoke("status")
+    assert "association removed" in invoke("unpair")
+    assert "associated" in invoke("associate")
+    assert "association replaced" in invoke("associate", "--replace")

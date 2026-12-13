@@ -256,13 +256,15 @@ def test_module_imports_without_pynacl():
     assert out.strip() == "['courier', 'nacl']"  # 'nacl' is only the None blocker set above, never imported
 
 
-def test_hints_give_the_exact_helper_command_for_a_valid_configuration(helper, home):
+def test_hints_name_the_active_profile_commands_not_the_interpreter(helper, home):
     source = CourierSource()
-    command = f"{sys.executable} -I -B {courier.HELPER_DIR}"
     for kind in (ErrorKind.AUTH_FAILED, ErrorKind.REF_INVALID, ErrorKind.INTERNAL):
-        assert command in source.remediation(kind, cfg(helper))
-    assert "associate --home" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
-    assert f"{command} consent --home" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
+        hint = source.remediation(kind, cfg(helper))
+        assert "hermes kpxc status" in hint and "hermes -p <profile> kpxc" in hint
+        assert sys.executable not in hint and str(courier.HELPER_DIR) not in hint
+    assert "hermes kpxc associate" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
+    assert "hermes kpxc consent" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
+    assert "hermes kpxc map list" in source.remediation(ErrorKind.REF_INVALID, cfg(helper))
     assert "retry" in source.remediation(ErrorKind.INTERNAL, cfg(helper))
 
 
@@ -273,12 +275,12 @@ def test_non_string_receipt_category_is_not_a_diagnostic(helper, home):
 
 
 @pytest.mark.parametrize("config", [{}, {"python": "relative/python"}, {"python": 7}, None])
-def test_hints_fall_back_to_a_placeholder_and_never_echo_a_bad_path(config):
+def test_hints_never_echo_a_bad_path(config):
     source = CourierSource()
     for kind in ErrorKind:
         text = source.remediation(kind, config)
         assert "hermes-keepassxc-env" not in text and "relative/python" not in text
-    assert "<venv>/bin/python -I -B" in source.remediation(ErrorKind.INTERNAL, config)
+    assert "hermes kpxc status" in source.remediation(ErrorKind.INTERNAL, config)
 
 
 def test_config_schema_names_the_venv_interpreter():

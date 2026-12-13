@@ -1,5 +1,5 @@
-"""`kpxc-courier/` installs as the catalog plugin: dependency-free for Hermes, registers only the stdlib
-secret source, validates cleanly on unmodified stock Hermes (catalog rule 9: public surfaces only), and
+"""`kpxc-courier/` installs as the catalog plugin: dependency-free for Hermes, registers the stdlib
+secret source and its commands, validates cleanly on unmodified stock Hermes (public surfaces only), and
 carries the helper source plus a hash-locked requirements file for the user's own venv. The repository
 root is neither a directory plugin nor a Python package."""
 from pathlib import Path
@@ -77,7 +77,7 @@ def test_helper_requirements_are_exact_pins_with_hashes():
     assert pins["pynacl"].startswith("1.6.")  # the range the helper was written and tested against
 
 
-def test_plugin_registers_only_the_courier_secret_source():
+def test_plugin_registers_the_courier_source_and_commands():
     calls = []
 
     class Ctx:
@@ -94,7 +94,8 @@ def test_plugin_registers_only_the_courier_secret_source():
         sys.path.remove(str(REPO))
         for name in [m for m in sys.modules if m == PLUGIN.name or m.startswith(PLUGIN.name + ".")]:
             del sys.modules[name]
-    assert [name for name, _args in calls] == ["register_secret_source"]
+    assert [name for name, _args in calls] == ["register_secret_source", "register_cli_command", "register_command"]
+    assert calls[1][1][0] == calls[2][1][0] == "kpxc"
     source = calls[0][1][0]
     assert source.name == "kpxc_courier" and "KeePassXC" in source.label
     # Loading and registering the plugin pulls in neither PyNaCl nor the helper package.
@@ -107,7 +108,7 @@ def test_catalog_validation_passes_cleanly(tmp_path):
     checks = {name: (ok, detail) for name, ok, detail in report.checks}
     assert checks["python dependencies"] == (True, "external runtime (plugin manages its own)")
     assert checks["requires_hermes"] == (True, f"spec {FLOOR!r} parses")
-    assert checks["security scan"][0] is True  # the scan now reads the helper source too
+    assert checks["security scan"] == (True, "safe"), report.warnings
     assert (PLUGIN / "helper" / "hermes_keepassxc" / "protocol.py").is_file()
     assert not [w for w in report.warnings if w.startswith("private core imports")], report.warnings
 

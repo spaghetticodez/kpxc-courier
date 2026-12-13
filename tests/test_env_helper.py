@@ -432,6 +432,21 @@ def test_unsafe_receipt_is_not_echoed(paired, capsys, plant):
     assert server.actions == []
 
 
+@pytest.mark.parametrize("success, change", [(True, {"version": True}), (True, {"version": 1.0}),
+                                           (False, {"version": True}), (False, {"exit": 2.0})])
+def test_status_receipt_types_match_local_slash_contract(paired, capsys, success, change):
+    home, start = paired
+    server = start()
+    write_config(home)
+    path = home / "keepassxc" / ("read-success.json" if success else "read-failure.json")
+    fields = {"count": 1} if success else {"category": "locked", "exit": 2}
+    path.write_text(json.dumps({"version": 1, "time": "2026-12-13T01:02:03Z", **fields, **change}))
+    path.chmod(0o600)
+    code, out, err = run(capsys, "status", "--home", str(home))
+    assert code == 2 and not out and server.actions == []
+    assert_secret_free(err, home)
+
+
 def write_hermes_config(home, text, *, mode=0o644):
     path = home / "config.yaml"
     path.write_text(text)

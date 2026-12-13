@@ -16,7 +16,7 @@ fallback. Your desktop keyring stays as it is.
 
 | Path | What it is |
 |---|---|
-| `kpxc-courier/` | The Hermes plugin: standard library only, registers one secret source |
+| `kpxc-courier/` | The standard-library plugin: one secret source, plus `hermes kpxc` and local `/kpxc` in development |
 | `kpxc-courier/helper/` | The helper that talks to KeePassXC. It runs in its own Python, never inside Hermes |
 | `kpxc-courier/helper/requirements.txt` | Hash-locked PyNaCl, cffi and pycparser for the helper's venv |
 | `docs/` | [Helper guide](docs/HELPER.md), [UUID selection](docs/UUID_SELECTION.md), [what was tested](docs/VERIFICATION.md) |

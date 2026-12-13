@@ -11,7 +11,7 @@ fallback.
 
 ## How it works
 
-1. Hermes starts (or loads a profile) and the plugin runs the helper once for that profile's home.
+1. Hermes discovers plugins or refreshes a profile's secret sources and runs the enabled helper for that home.
 2. The helper talks to KeePassXC over its encrypted local Browser Integration socket.
 3. It reads only the entries you mapped by UUID, and only from one dedicated group.
 4. If every check passes, Hermes gets all values, labelled `(from KeePassXC (kpxc-courier))`. Otherwise
@@ -107,29 +107,51 @@ an approval record, a new UUID blocks the whole read **before** the helper conta
 For an existing 0.3.x pairing, the first successful read records the current mapping; run consent
 before changing it. The helper cannot tell whether you clicked **Remember**.
 
-**Development build only:** after pairing, the helper's `map-add` can create or extend the map
-and request consent before saving. On KeePassXC 2.8.0, give all entries URLs and confirm with
-`--entries-have-urls` on every add. `map-list` shows local names, UUIDs and approval status;
-`map-remove` drops one mapping, not the entry in KeePassXC. Neither contacts the GUI. These
-commands do not print entry values. Keep mapping metadata and terminal history private.
+## Native commands (development build only)
+
+These commands aren't in the 0.3.0 catalog release. With the development plugin enabled and
+`secrets.kpxc_courier.python` configured, you can leave the **source** disabled during setup.
+Use the active profile or specify `hermes -p <profile> kpxc …`. For a new pairing and map:
+
+```sh
+hermes kpxc associate
+hermes kpxc map add EXAMPLE_API_KEY '<entry-uuid>' --group Hermes --entries-have-urls
+hermes kpxc map list
+hermes kpxc status
+```
+
+Supply the entry UUID, **never the key**. Confirm `--entries-have-urls` only after checking every
+mapped entry, including the new one. KeePassXC 2.8.0 needs this on each add. The first add resolves
+the group and every normal add asks for access before saving. Enable the source after setup.
+`map add … --no-consent` leaves the map pending and blocks all automatic reads until approved.
+Use `hermes kpxc consent` after reviewing the map. `hermes kpxc map remove NAME` removes a mapping,
+not the entry. `hermes kpxc associate --replace` rotates a pairing; `hermes kpxc unpair` removes it
+locally, not from KeePassXC. Changes require interactive terminal input. Keep terminal history private.
+
+**Discovery can read entries before any `hermes kpxc` command**, even help, if the source is enabled.
+For inspection without a new lookup use `/kpxc` in a local session. It reads only the profile's
+last helper receipts, not live vault state. It reports no names, UUIDs or paths and returns no status
+on messaging platforms. A delivery receipt does not prove Hermes applied the values.
 
 ## Security and disclosure
 
 - **Network:** none at run time. The helper uses only the local KeePassXC socket. No telemetry.
   Setup downloads three hash-pinned wheels from PyPI into your venv.
-- **In Hermes:** standard library and Hermes' public secret-source API only. PyNaCl and the pairing
+- **In Hermes:** standard library and Hermes' public plugin APIs only. PyNaCl and the pairing
   key never enter the Hermes process. `python_runtime: external`: Hermes installs no packages.
 - **Child process:** one helper run per load: the interpreter you configured, `-I -B`, the plugin's
   own `helper/` directory, argv only (no shell), stdin closed, an allowlisted environment plus
   `XDG_RUNTIME_DIR` to find the socket, killed after `timeout_seconds`. Its output is parsed strictly;
-  its stderr is discarded and never appears in a message.
+  its stderr is never printed. A native CLI action launches a separate manual helper with the same
+  environment restrictions. The CLI checks its output format and uses fixed failure messages.
 - **Stored credential:** the helper, not the plugin, keeps the pairing key in
   `<profile home>/keepassxc/association.json` (mode `0600`). Treat it as a credential. It also writes
   two small receipts there (a failure category or a count, and a time), `approved.json` (format
   version, entry UUIDs and timestamp), and an empty `approval-required` marker. These files are
   private (`0600`) and contain no entry values. Do not delete the marker or copy it between homes.
   Mapping edits also write `env.json` (`0600`), with mapping metadata, not passwords.
-  The plugin writes nothing and reads only the failure receipt, and only if this run wrote it.
+  The plugin itself writes no state. Failed fetches check for a fresh failure receipt. Local `/kpxc`
+  reads both receipt types. Helper `status` also checks names in the profile's `.env` for conflicts.
 - **Redaction:** Hermes exact-redacts applied secret-source values that are secret-named or
   credential-shaped and at least 8 characters long.
 - **No self-update, no downloaded binaries, no background process.** The only other program the
@@ -145,7 +167,7 @@ commands do not print entry values. Keep mapping metadata and terminal history p
 
 ## Troubleshooting
 
-Hermes logs `KeePassXC read failed: <category>` with a hint that contains the exact helper command.
+Hermes logs `KeePassXC read failed: <category>` with a recovery hint.
 `kpxc status --home <profile home>` shows the last failure.
 
 | Category or symptom | Fix |

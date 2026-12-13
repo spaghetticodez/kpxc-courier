@@ -7,6 +7,22 @@ Hermes receives only the final values.
 
 Setup is in the [plugin README](../kpxc-courier/README.md#setup). This page covers the rest.
 
+## Native commands and direct helper calls (development build)
+
+`hermes kpxc` uses the active profile's configured interpreter and home. It exposes `status`,
+`associate [--replace]`, `consent`, `unpair` (helper `remove`), `map list`, `map remove NAME`
+and `map add NAME UUID [--group GROUP] [--entries-have-urls] [--no-consent]`. It never exposes
+`read`. Changes require a terminal on stdin **in the parent**; this discourages accidental commands,
+not a guarantee of human consent. Direct helper calls do not have this check. The CLI allows 130 s
+for pairing, consent and normal adds; otherwise it allows the source timeout plus 2 s.
+
+An enabled source can fetch at plugin discovery **before** the CLI parses arguments or checks for a
+terminal. Even `--help` and `map list` can trigger that fetch. To inspect mappings offline, use the
+direct `map-list` action below. To check the last delivery in an existing local session, use `/kpxc`
+without arguments. The handler uses only the registering profile's private success and failure
+receipts; it does not run the helper or check the current GUI. It returns nothing on remote or
+unidentified platforms. Missing or invalid receipts are ignored; the record may be out of date.
+
 ## Running it
 
 ```sh
