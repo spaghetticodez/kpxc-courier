@@ -8,9 +8,9 @@ Run it after every ``hermes update``::
 Hermes is never imported, so no secret source, plugin or helper runs. Each check prints one
 fixed line; file contents are never echoed. Exit 0 = all pass, 1 = drift, 2 = not a source tree.
 
-``command_parser`` executes Hermes' two pure dotenv-parsing functions on synthetic vectors, after
-refusing any import, dunder access or call outside a small allowlist. That is a shape guard for
-the operator's own installed tree, not a sandbox for untrusted code.
+The plugin parses its own helper output. Only ``--command`` checks the separate ``secrets.command``
+path. It runs two extracted legacy parser functions on synthetic vectors after checking their shape.
+Use only with the operator's own installed tree; this is not a sandbox for untrusted code.
 """
 import argparse
 import ast
@@ -31,6 +31,7 @@ REQUIRED_ERROR_KINDS = ("AUTH_FAILED", "BINARY_MISSING", "INTERNAL", "NETWORK", 
 PARSER_VECTORS = (
     ('FIXTURE_API_KEY="plain-value"\n', {"FIXTURE_API_KEY": "plain-value"}),
     ('FIXTURE_API_KEY=" padded value "\n', {"FIXTURE_API_KEY": " padded value "}),
+    ('FIXTURE_TOKEN="a\\tb"\n', {"FIXTURE_TOKEN": r"a\tb"}),
     ('FIXTURE_TOKEN="in"ner"\nOTHER_KEY_2="it\'s"\n', {"FIXTURE_TOKEN": 'in"ner', "OTHER_KEY_2": "it's"}),
 )
 PARSER_FUNCTIONS = ("unquote_dotenv_value", "_parse_dotenv_map")
@@ -83,6 +84,21 @@ def check_error_kinds(root):
         raise Drift("ErrorKind lacks " + ", ".join(missing))
 
 
+def check_helper_cli(root):
+    """CourierSource calls run_secret_cli(argv, allow_env=..., timeout=...)."""
+    helper = top_level(parse(root, BASE), ast.FunctionDef, "run_secret_cli")
+    if helper is None:
+        raise Drift("run_secret_cli is missing")
+    args = helper.args
+    positional = args.posonlyargs + args.args
+    keywords = {arg.arg for arg in args.kwonlyargs}
+    required = {arg.arg for arg, default in zip(args.kwonlyargs, args.kw_defaults) if default is None}
+    supplied = {"allow_env", "timeout"}
+    if (not positional or positional[0].arg != "argv" or len(positional) - len(args.defaults) > 1
+            or not required <= supplied <= keywords):
+        raise Drift("run_secret_cli no longer has the expected argv, allow_env and timeout signature")
+
+
 def _refuse_unexpected(function):
     for node in ast.walk(function):
         if isinstance(node, (ast.Import, ast.ImportFrom, ast.Global, ast.Nonlocal, ast.Lambda)):
@@ -102,6 +118,10 @@ def check_command_parser(root):
         and node.args[0].value == "helper_timeout_seconds" for node in ast.walk(tree))
     if not reads_timeout:
         raise Drift("secrets.command no longer reads helper_timeout_seconds")
+    parser = top_level(tree, ast.FunctionDef, "_parse_dotenv_map")
+    if parser and _calls(parser, "parse_dotenv_bindings_text"):
+        raise Drift("secrets.command uses dotenv quoting; quotes or backslashes can change values. "
+                    "Use the kpxc_courier plugin instead")
     pattern = assigned(tree, "_ENV_LINE")
     if not (isinstance(pattern, ast.Call) and len(pattern.args) == 1
             and isinstance(pattern.args[0], ast.Constant) and isinstance(pattern.args[0].value, str)):
@@ -155,12 +175,13 @@ def check_exact_redaction(root):
 
 
 CHECKS = (("api_version", check_api_version), ("error_kinds", check_error_kinds),
-          ("command_parser", check_command_parser), ("exact_redaction", check_exact_redaction))
+          ("helper_cli", check_helper_cli), ("exact_redaction", check_exact_redaction))
 
 
-def run(root):
+def run(root, *, command=False):
     report = []
-    for name, check in CHECKS:
+    checks = CHECKS + (("command_parser", check_command_parser),) if command else CHECKS
+    for name, check in checks:
         try:
             check(root)
         except Drift as exc:
@@ -177,13 +198,16 @@ def main(argv=None):
                                      description="Static drift check of a Hermes source tree")
     parser.add_argument("--hermes-source", type=Path, default=default_source(),
                         help="Hermes source checkout (default: ~/.hermes/hermes-agent)")
+    parser.add_argument("--command", action="store_true", help="also check the legacy secrets.command parser")
     args = parser.parse_args(argv)
     root = args.hermes_source.expanduser()
     if not (root / "agent" / "secret_sources").is_dir():
         print("hermes-drift-check: not a Hermes source tree.", file=sys.stderr)
         return 2
     print(f"Hermes source: {root}")
-    report = run(root)
+    if not args.command:
+        print("Scope: plugin only; for secrets.command add --command.")
+    report = run(root, command=args.command)
     for name, ok, detail in report:
         print(f"PASS {name}" if ok else f"FAIL {name}: {detail}")
     return 0 if all(ok for _name, ok, _detail in report) else 1

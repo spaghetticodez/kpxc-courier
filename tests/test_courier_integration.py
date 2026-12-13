@@ -22,12 +22,14 @@ def test_the_real_helper_directory_is_the_one_started():
 
 
 @pytest.mark.platforms("linux")
-def test_real_helper_value_reaches_the_source(paired):
+@pytest.mark.parametrize("value", [SYNTHETIC, 'in "quotes"', '"wrapped"', r"a\tb"])
+def test_real_helper_value_reaches_the_source(paired, monkeypatch, value):
     home, start = paired
+    monkeypatch.setattr(fixture, "SYNTHETIC", value)
     write_config(home, ENV_CFG)
     server = start()
     result = CourierSource().fetch(CONFIG, home)
-    assert result.ok and result.secrets == {"FIXTURE_API_KEY": SYNTHETIC}
+    assert result.ok and result.secrets == {"FIXTURE_API_KEY": value}
     assert "get-logins" in server.actions
     assert not list(fixture.HELPER.rglob("__pycache__"))
 

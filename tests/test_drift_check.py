@@ -91,12 +91,11 @@ def test_a_tree_without_the_redaction_module_fails_even_with_a_private_hook(tmp_
     ("agent/secret_sources/base.py", "SECRET_SOURCE_API_VERSION = 1", "SECRET_SOURCE_API_VERSION = 2",
      "api_version"),
     ("agent/secret_sources/base.py", '    NETWORK = "network"', "", "error_kinds"),
-    ("agent/secret_sources/command.py", "        return t[1:-1]", "        return t[1:-1].strip()",
-     "command_parser"),
-    ("agent/secret_sources/command.py", '"helper_timeout_seconds", _COMMAND',
-     '"helper_timeout", _COMMAND', "command_parser"),
-    ("agent/secret_sources/command.py", '_ENV_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")',
-     '_ENV_LINE = re.compile(r"^([A-Z]+)=(.*)$")', "command_parser"),
+    ("agent/secret_sources/base.py", "def run_secret_cli(", "def renamed_cli(", "helper_cli"),
+    ("agent/secret_sources/base.py", "def run_secret_cli(argv: Sequence[str], *, allow_env:",
+     "def run_secret_cli(argv: Sequence[str], *, renamed_env:", "helper_cli"),
+    ("agent/secret_sources/base.py", "timeout: float = DEFAULT_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:",
+     "renamed_timeout: float = DEFAULT_CLI_TIMEOUT_SECONDS) -> subprocess.CompletedProcess:", "helper_cli"),
 ])
 def test_each_drift_fails_only_its_own_check(tmp_path, relative, old, new, check):
     module = load()
@@ -108,14 +107,66 @@ def test_each_drift_fails_only_its_own_check(tmp_path, relative, old, new, check
     assert module.main(["--hermes-source", str(root)]) == 1
 
 
-def test_parser_functions_with_unexpected_calls_are_refused_not_run(tmp_path):
+# Keep legacy checks testable even when the real core uses python-dotenv (Hermes 1.0.1+).
+LEGACY_COMMAND = r'''
+_ENV_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+def fetch(cfg):
+    return cfg.get("helper_timeout_seconds", 3)
+
+def unquote_dotenv_value(raw):
+    t = raw.strip()
+    return t[1:-1]
+
+def _parse_dotenv_map(stdout):
+    out = {}
+    for line in stdout.splitlines():
+        match = _ENV_LINE.match(line)
+        if match:
+            out[match.group(1)] = unquote_dotenv_value(match.group(2))
+    return out
+'''
+
+
+def test_command_parser_is_separate_from_plugin_checks(tmp_path, capsys):
     module = load()
     root = copy_core(tmp_path)
-    marker = tmp_path / "side-effect"
-    edit(root, "agent/secret_sources/command.py", "    t = raw.strip()\n",
-         f"    open({str(marker)!r}, 'w')\n    t = raw.strip()\n")
-    assert results(module, root)["command_parser"] is False
-    assert not marker.exists()
+    args = ["--hermes-source", str(root)]
+    command = root / module.COMMAND
+    command.write_text(LEGACY_COMMAND, encoding="utf-8")
+    assert module.main([*args, "--command"]) == 0
+    assert "PASS command_parser" in capsys.readouterr().out
+    command.write_text('def _parse_dotenv_map(stdout):\n    return parse_dotenv_bindings_text(stdout)\n'
+                       'timeout = cfg.get("helper_timeout_seconds")\n', encoding="utf-8")
+    assert module.main(args) == 0
+    assert not re.search(r"^(PASS|FAIL) command_parser\b", capsys.readouterr().out, re.M)
+    assert module.main([*args, "--command"]) == 1
+    assert "FAIL command_parser: secrets.command" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("old, new", [
+    ("return t[1:-1]", "return t[1:-1].strip()"),
+    ("helper_timeout_seconds", "helper_timeout"),
+    ("[A-Za-z_][A-Za-z0-9_]*", "[A-Z]+"),
+    ("t = raw.strip()", "open('marker', 'w')\n    t = raw.strip()"),
+])
+def test_legacy_command_drift_is_still_refused(tmp_path, monkeypatch, old, new):
+    module = load()
+    root = copy_core(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (root / module.COMMAND).write_text(LEGACY_COMMAND.replace(old, new), encoding="utf-8")
+    with pytest.raises(module.Drift):
+        module.check_command_parser(root)
+    assert not (tmp_path / "marker").exists()
+
+
+def test_command_check_tracks_real_core_round_trip():
+    from agent.secret_sources.command import _parse_dotenv_map
+    module = load()
+    faithful = all(_parse_dotenv_map(raw) == expected for raw, expected in module.PARSER_VECTORS)
+    report = {name: ok for name, ok, _ in module.run(CORE, command=True)}
+    assert report["command_parser"] is faithful
+    assert all(source.parse(raw) == expected for raw, expected in module.PARSER_VECTORS)
 
 
 def test_unreadable_or_non_hermes_tree_is_a_usage_error(tmp_path, capsys):
@@ -138,7 +189,7 @@ def test_output_is_one_fixed_line_per_check_without_file_contents(tmp_path, caps
     assert sentinel not in out
     lines = out.splitlines()
     assert [line.split()[1].rstrip(":") for line in lines[-4:]] == [
-        "api_version", "error_kinds", "command_parser", "exact_redaction"]
+        "api_version", "error_kinds", "helper_cli", "exact_redaction"]
     assert lines[-4].startswith("FAIL api_version: ")
     assert all(line.startswith("PASS ") for line in lines[-3:])
 

@@ -89,8 +89,9 @@ kpxc associate --replace --home ~/.hermes
 
 ## Behaviour and limits
 
-- **Startup only.** Hermes runs the helper when it starts or loads a profile. Locking KeePassXC blocks
-  the next load, not values already loaded into a running Hermes.
+- **When reads happen.** Hermes can run the helper at plugin discovery and again when it refreshes
+  a profile's secret sources, for example on a cron job or a multiplexed desktop `/reload`. Locking
+  KeePassXC blocks fresh reads, not values already loaded into a running process.
 - **All or nothing.** If any mapped entry fails a check (locked GUI, revoked pairing, wrong or
   duplicate group, extra entry, invalid reply, timeout), nothing is printed and Hermes applies no
   value. Hermes keeps running.
@@ -147,8 +148,14 @@ URL without the lookup that crashes. An entry mapped later without a URL brings 
 
 ## Without the plugin: `secrets.command`
 
-Hermes' built-in command source can run the same helper. Install the plugin for its files but leave
-`secrets.kpxc_courier` disabled, and use absolute paths:
+> **Prefer `secrets.kpxc_courier`.** Starting with Hermes 1.0.1, the built-in command source uses
+> dotenv quoting. An embedded double quote can drop a line while other lines still load, and a
+> literal backslash sequence such as `\t` can become a tab. The plugin uses its own parser and
+> preserves both. Do not change your credentials to work around the command parser.
+
+For older Hermes builds, first run the [drift check](#after-a-hermes-update) with `--command`.
+Only if it passes, install the plugin for its files but leave `secrets.kpxc_courier` disabled,
+and use absolute paths:
 
 ```yaml
 secrets:
@@ -177,12 +184,14 @@ check. Exit 0 means no drift, 1 means drift, 2 means the path is not a Hermes so
 |---|---|
 | `api_version` | Hermes' secret-source API version is no longer 1 |
 | `error_kinds` | An error kind the plugin maps to is gone |
-| `command_parser` | `secrets.command` stops reading `helper_timeout_seconds`, or no longer parses the helper's exact output back to the same values |
-| `exact_redaction` | Hermes no longer exact-redacts applied secret-source values end to end |
+| `helper_cli` | `run_secret_cli` no longer has the expected argument list for the plugin's helper call |
+| `exact_redaction` | The wiring for exact redaction of applied secret-source values is missing |
 
-`command_parser` runs Hermes' two pure dotenv-parsing functions on synthetic values. It first refuses
-imports, dunder access and unexpected calls; this is a shape guard for your own installed tree, not
-a sandbox.
+The default checks the plugin only. **If using `secrets.command`, add `--command`** to the command
+above. This adds `command_parser`: it checks `helper_timeout_seconds` and rejects incompatible
+or unknown parsers. For the legacy parser it runs two extracted functions on synthetic values.
+This is a shape guard for your own installed tree, not a sandbox. A failure of `command_parser`
+does not mean a failure of the plugin.
 
 ## Remove
 

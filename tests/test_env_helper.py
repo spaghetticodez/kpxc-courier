@@ -175,7 +175,7 @@ def test_separate_isolated_process_never_imports_hermes(paired, tmp_path):
 
 
 @pytest.mark.platforms("linux")
-@pytest.mark.parametrize("value", [SYNTHETIC, "  lead and trail  ", 'in "quotes"', '"wrapped"', "a=b#c ' $HOME `id`"])
+@pytest.mark.parametrize("value", [SYNTHETIC, "  lead and trail  ", 'in "quotes"', '"wrapped"', r"a\tb", "a=b#c ' $HOME `id`"])
 def test_stock_command_source_injects_exact_value(paired, tmp_path, monkeypatch, value):
     apply_all = pytest.importorskip("agent.secret_sources.registry").apply_all  # needs a Hermes core
     home, start = paired
@@ -188,7 +188,17 @@ def test_stock_command_source_injects_exact_value(paired, tmp_path, monkeypatch,
     command = f"{sys.executable} -I -B {launcher} read --home {home}"
     # apply_all's env is the per-fetch view the helper inherits: give it the fixture runtime.
     env = {"XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"]}
-    apply_all({"command": {"enabled": True, "command": command, "helper_timeout_seconds": 5}}, home, env)
+    report = apply_all({"command": {"enabled": True, "command": command, "helper_timeout_seconds": 5}}, home, env)
+    assert len(report.sources) == 1 and report.sources[0].result.ok
+    assert (home / "keepassxc" / "read-success.json").is_file()
+    # Only the optional command transport uses Hermes' dotenv parser. Keep its known losses visible
+    # without accepting any other failure. The actual plugin must round-trip all of these verbatim.
+    from agent.secret_sources.command import _parse_dotenv_map
+    if "parse_dotenv_bindings_text" in _parse_dotenv_map.__code__.co_names:
+        known = {'in "quotes"': {}, '"wrapped"': {}, r"a\tb": {"FIXTURE_API_KEY": "a\tb"}}
+        if value in known and env == {"XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"], **known[value]}:
+            assert _parse_dotenv_map(f'FIXTURE_API_KEY="{value}"\n') == known[value]
+            pytest.xfail("Hermes secrets.command interprets dotenv quoting; use kpxc_courier (docs/HELPER.md)")
     assert env == {"XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"], "FIXTURE_API_KEY": value}
 
 
