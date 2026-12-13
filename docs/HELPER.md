@@ -65,6 +65,31 @@ you, a regular file and not a symlink.
 
 Entries are selected by UUID, never by URL or title; see [UUID selection](UUID_SELECTION.md).
 
+## Entry approvals
+
+New pairings require `consent` before the first automatic read. Run the helper's `status` action
+to see which mapped names still need consent. It checks the pairing and group, not entry values.
+`read` checks the local approval record before opening the socket. An unapproved UUID or an unsafe
+record blocks **all** entries. An explicit `consent` replaces the record only after every mapped
+entry passes the same checks as a read. Selecting **Remember** is still up to you.
+
+The helper stores `approved.json` (version, sorted entry UUIDs and UTC time) and an empty
+`approval-required` marker in the profile's private `keepassxc/` directory, both mode `0600`.
+The marker grants nothing. It prevents a missing record from being treated as an older installation.
+If an update to the record is interrupted, check the map and rerun `consent`.
+
+- **Upgrade:** an existing 0.3.x home with neither file keeps the old first-read behavior, which
+  can include an Allow dialog. Its first successful delivery establishes the baseline. Do not edit
+  the map before that first read unless you run `consent` yourself. Deleting both files makes the
+  home indistinguishable from an old installation. This is a prompt guard, not a vault ACL.
+- **Changes:** the record tracks entry UUIDs, not variable names. When `read` sees a strict subset,
+  it drops the removed UUIDs before fetching, even if the GUI is locked. Edits undone between reads
+  cannot be detected. Rotating the pairing key for the same database retains the set; a new pairing
+  after `remove` does not. Local approval cannot guarantee KeePassXC still remembers a decision.
+- **Concurrent use:** helper changes take an exclusive, nonblocking directory lock. Ordinary reads
+  can run together. On `busy`, wait and retry. A text editor does not participate in this lock;
+  avoid editing the map during a helper operation.
+
 ## Rotate the pairing key
 
 Keep the same database active and unlocked in KeePassXC and run:

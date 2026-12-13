@@ -8,6 +8,9 @@ class KeePassError(Exception):
 
 
 MESSAGES = {
+    "busy": "This profile's KeePassXC helper is busy. Wait for the other operation to finish, then retry.",
+    "unapproved": "Mapped entries need approval. Run the helper's consent action for this profile home, "
+                  "then restart Hermes. No entry was read.",
     "protocol": "KeePassXC returned an invalid or unauthenticated response.",
     "locked": "KeePassXC is locked or unavailable; unlock it externally and retry.",
     "association": "KeePassXC association is missing, revoked or belongs to another database/home. "

@@ -23,16 +23,17 @@ MAX_RECEIPT = 512
 DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 30.0
 KINDS = {"locked": ErrorKind.AUTH_FAILED, "association": ErrorKind.AUTH_FAILED, "state": ErrorKind.AUTH_FAILED,
+         "unapproved": ErrorKind.AUTH_FAILED,
          "unavailable": ErrorKind.NETWORK, "timeout": ErrorKind.TIMEOUT,
          "config": ErrorKind.REF_INVALID, "scope": ErrorKind.REF_INVALID, "conflict": ErrorKind.REF_INVALID,
          "keepassxc_bug": ErrorKind.REF_INVALID,
          "dependency": ErrorKind.BINARY_MISSING, "platform": ErrorKind.BINARY_MISSING,
-         "protocol": ErrorKind.INTERNAL, "internal": ErrorKind.INTERNAL}
+         "protocol": ErrorKind.INTERNAL, "busy": ErrorKind.INTERNAL, "internal": ErrorKind.INTERNAL}
 # remediation() only receives the kind, so each hint covers every category mapped to it.
 # {helper} becomes the exact helper command for a valid configuration, else a placeholder.
 HINTS = {
-    ErrorKind.AUTH_FAILED: "Unlock KeePassXC. If it is unlocked, pair again with `{helper} associate "
-                           "--home <profile home>` and run its `consent`. Then restart Hermes.",
+    ErrorKind.AUTH_FAILED: "Unlock KeePassXC. If unpaired, run `{helper} associate --home <profile home>`. "
+                           "For unapproved entries run `{helper} consent --home <profile home>`. Then restart Hermes.",
     ErrorKind.NETWORK: "Start KeePassXC with Browser Integration enabled and unlock it; then restart Hermes.",
     ErrorKind.TIMEOUT: "KeePassXC answered too slowly: raise timeout_seconds in <profile home>/keepassxc/env.json "
                        "(at most 10) and secrets.kpxc_courier.timeout_seconds.",
@@ -40,7 +41,8 @@ HINTS = {
                            "`{helper} status --home <profile home>`.",
     ErrorKind.BINARY_MISSING: "Set secrets.kpxc_courier.python to the absolute path of bin/python in the helper "
                               "venv (Linux, Python 3.14, PyNaCl); if it is set, reinstall the plugin.",
-    ErrorKind.INTERNAL: "Run `{helper} status --home <profile home>` for the last failure category.",
+    ErrorKind.INTERNAL: "If busy, wait for the other operation to finish and retry. Otherwise run "
+                        "`{helper} status --home <profile home>` for the last failure category.",
 }
 
 
@@ -103,7 +105,7 @@ def fresh_category(home, before):
     except ValueError:
         return None
     category = body.get("category") if isinstance(body, dict) else None
-    return category if category in KINDS else None
+    return category if isinstance(category, str) and category in KINDS else None
 
 
 def parse(stdout):

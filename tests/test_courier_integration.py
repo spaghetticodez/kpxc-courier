@@ -35,6 +35,21 @@ def test_real_helper_value_reaches_the_source(paired, monkeypatch, value):
 
 
 @pytest.mark.platforms("linux")
+def test_real_helper_rejects_new_uuid_before_socket_access(paired):
+    home, start = paired
+    server = start()
+    write_config(home)
+    source = CourierSource()
+    assert source.fetch(CONFIG, home).ok
+    before = list(server.actions)
+    write_config(home, {**ENV_CFG, "map": {"FIXTURE_API_KEY": {"uuid": "e" * 32, "field": "password"}}})
+    result = source.fetch(CONFIG, home)
+    assert not result.ok and not result.secrets and server.actions == before
+    assert result.error_kind is ErrorKind.AUTH_FAILED and "unapproved" in result.error
+    assert SYNTHETIC not in result.error and "FIXTURE_API_KEY" not in result.error
+
+
+@pytest.mark.platforms("linux")
 def test_real_helper_locked_gui_is_auth_failed_with_fresh_receipt(paired):
     home, start = paired
     write_config(home, ENV_CFG)

@@ -142,12 +142,13 @@ def test_missing_helper_directory_is_binary_missing_and_runs_nothing(helper, hom
 
 
 EXPECTED_KINDS = {"locked": ErrorKind.AUTH_FAILED, "association": ErrorKind.AUTH_FAILED,
+                  "unapproved": ErrorKind.AUTH_FAILED,
                   "state": ErrorKind.AUTH_FAILED, "unavailable": ErrorKind.NETWORK, "timeout": ErrorKind.TIMEOUT,
                   "config": ErrorKind.REF_INVALID, "scope": ErrorKind.REF_INVALID,
                   "conflict": ErrorKind.REF_INVALID, "keepassxc_bug": ErrorKind.REF_INVALID,
                   "dependency": ErrorKind.BINARY_MISSING,
                   "platform": ErrorKind.BINARY_MISSING, "protocol": ErrorKind.INTERNAL,
-                  "internal": ErrorKind.INTERNAL}
+                  "busy": ErrorKind.INTERNAL, "internal": ErrorKind.INTERNAL}
 
 
 def test_every_helper_category_has_a_kind():
@@ -261,6 +262,14 @@ def test_hints_give_the_exact_helper_command_for_a_valid_configuration(helper, h
     for kind in (ErrorKind.AUTH_FAILED, ErrorKind.REF_INVALID, ErrorKind.INTERNAL):
         assert command in source.remediation(kind, cfg(helper))
     assert "associate --home" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
+    assert f"{command} consent --home" in source.remediation(ErrorKind.AUTH_FAILED, cfg(helper))
+    assert "retry" in source.remediation(ErrorKind.INTERNAL, cfg(helper))
+
+
+def test_non_string_receipt_category_is_not_a_diagnostic(helper, home):
+    helper(receipt=["unapproved"], exit=2)
+    result = CourierSource().fetch(cfg(helper), home)
+    assert result.error_kind is ErrorKind.INTERNAL and "unapproved" not in result.error
 
 
 @pytest.mark.parametrize("config", [{}, {"python": "relative/python"}, {"python": 7}, None])

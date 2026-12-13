@@ -12,13 +12,14 @@ home must be explicit because Hermes passes the helper its process environment, 
 Use an absolute interpreter path (a per-fetch environment may carry no PATH), ``-I`` (ignores any
 inherited PYTHONPATH) and ``-B`` (no bytecode written into the plugin directory).
 
-``read`` prints ``NAME="value"`` lines all-or-nothing. Hermes' line parser strips one quote layer,
-so leading/trailing spaces and inner quotes survive. Values that the line format cannot carry, or
-that Hermes would silently strip (non-ASCII in ``*_KEY``-style names), are refused. Only fixed
+``read`` prints ``NAME="value"`` lines all-or-nothing. The plugin strips one quote layer, so spaces
+and inner quotes survive. Stock ``secrets.command`` may reinterpret quotes and escapes instead.
+Values that the format cannot carry or Hermes would strip (non-ASCII in ``*_KEY``) are refused. Only fixed
 diagnostics go to stderr; Hermes discards it anyway, so ``read --notify`` can also raise a
 bounded, fixed-text desktop notification when the read fails.
 """
 import argparse
+import fcntl
 import json
 import os
 from datetime import datetime, timezone
@@ -30,7 +31,7 @@ import subprocess
 import sys
 
 from . import state
-from .config import settings, timeout, validate_groups
+from .config import UUID, settings, timeout, validate_groups
 from .errors import MESSAGES, KeePassError
 from .protocol import parse_object
 from .service import (associate, authenticated, crashes_without_url, fetch, identity, reassociate,
@@ -39,9 +40,12 @@ from .service import (associate, authenticated, crashes_without_url, fetch, iden
 CONFIG_NAME = "env.json"
 RECEIPT_NAME = "read-failure.json"
 SUCCESS_NAME = "read-success.json"
+APPROVED_NAME = "approved.json"
+APPROVAL_REQUIRED = "approval-required"  # empty marker: absence of approved.json no longer means legacy
 MAX_MAPPED = 32  # config.settings accepts at most 32 mapped names
 MAX_CONFIG = 64 * 1024
 MAX_RECEIPT = 512
+MAX_APPROVED = 2048  # room for all 32 UUIDs and JSON framing
 RECEIPT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 RECEIPT_CATEGORIES = set(MESSAGES) | {"internal"}
 MAX_HERMES_CONFIG = 256 * 1024
@@ -72,11 +76,21 @@ def notify(text):
         pass
 
 
+def _valid_time(value):
+    if not isinstance(value, str) or not RECEIPT_TIME.fullmatch(value):
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def validate_receipt(body):
     if (not isinstance(body, dict) or set(body) != {"version", "category", "exit", "time"}
             or body.get("version") != 1 or body.get("exit") not in (2, 3)
-            or body.get("category") not in RECEIPT_CATEGORIES
-            or not isinstance(body.get("time"), str) or RECEIPT_TIME.fullmatch(body["time"]) is None):
+            or not isinstance(body.get("category"), str) or body["category"] not in RECEIPT_CATEGORIES
+            or not _valid_time(body.get("time"))):
         raise KeePassError("state")
     return body
 
@@ -85,7 +99,17 @@ def validate_success(body):
     count = body.get("count") if isinstance(body, dict) else None
     if (not isinstance(body, dict) or set(body) != {"version", "count", "time"} or body.get("version") != 1
             or isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_MAPPED
-            or not isinstance(body.get("time"), str) or RECEIPT_TIME.fullmatch(body["time"]) is None):
+            or not _valid_time(body.get("time"))):
+        raise KeePassError("state")
+    return body
+
+
+def validate_approved(body):
+    uuids = body.get("uuids")
+    if (set(body) != {"version", "uuids", "time"} or type(body["version"]) is not int or body["version"] != 1
+            or not isinstance(uuids, list) or not 1 <= len(uuids) <= MAX_MAPPED
+            or not all(isinstance(item, str) and UUID.fullmatch(item) for item in uuids)
+            or uuids != sorted(set(uuids)) or not _valid_time(body["time"])):
         raise KeePassError("state")
     return body
 
@@ -94,7 +118,7 @@ def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _read_receipt(home, name, validate):
+def _read_receipt(home, name, validate, limit=MAX_RECEIPT):
     """Owner-only receipt, or None. Unsafe contents are a state error and are never returned."""
     with state.directory(home) as directory_fd:
         try:
@@ -103,14 +127,16 @@ def _read_receipt(home, name, validate):
             return None
         except OSError:
             raise KeePassError("state") from None
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(stream.fileno())
+        try:
+            info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
-                    or info.st_size > MAX_RECEIPT):
+                    or info.st_size > limit):
                 raise KeePassError("state")
-            raw = stream.read(MAX_RECEIPT + 1)
-    if len(raw) > MAX_RECEIPT:
+            raw = os.read(fd, limit + 1)
+        finally:
+            os.close(fd)
+    if len(raw) != info.st_size:
         raise KeePassError("state")
     try:
         return validate(parse_object(raw.decode("utf-8")))
@@ -119,8 +145,11 @@ def _read_receipt(home, name, validate):
 
 
 def _write_receipt(home, name, body, validate):
+    _write_private(home, name, json.dumps(validate(body), separators=(",", ":")).encode())
+
+
+def _write_private(home, name, raw):
     """Atomic owner-only write through a private temporary name in the state directory."""
-    raw = json.dumps(validate(body), separators=(",", ":")).encode()
     with state.directory(home) as directory_fd:
         temporary = "." + name.removesuffix(".json") + "-" + secrets.token_hex(8)
         created = False
@@ -128,8 +157,8 @@ def _write_receipt(home, name, body, validate):
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
                          dir_fd=directory_fd)
             created = True
-            os.fchmod(fd, 0o600)
             with os.fdopen(fd, "wb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -163,10 +192,36 @@ def write_success_receipt(home, count):
     _write_receipt(home, SUCCESS_NAME, {"version": 1, "count": count, "time": _now()}, validate_success)
 
 
-def clear_failure_receipt(home):
+def read_approved(home):
+    try:
+        body = _read_receipt(home, APPROVED_NAME, validate_approved, MAX_APPROVED)
+        if body is None:
+            with state.directory(home) as directory_fd:
+                try:
+                    os.stat(APPROVAL_REQUIRED, dir_fd=directory_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return None  # only legacy homes lack both files
+            return frozenset()  # marker presence alone always requires consent, never grants it
+    except KeePassError:
+        raise KeePassError("unapproved") from None
+    return frozenset(body["uuids"])
+
+
+def pending_names(cfg, approved):
+    if approved is None:  # pre-0.4.0 home; bootstrap only after successful delivery
+        return []
+    return sorted(name for name, ref in cfg["map"].items() if ref["uuid"] not in approved)
+
+
+def write_approved(home, cfg):
+    uuids = sorted(ref["uuid"] for ref in cfg["map"].values())
+    _write_receipt(home, APPROVED_NAME, {"version": 1, "uuids": uuids, "time": _now()}, validate_approved)
+
+
+def clear_record(home, name):
     with state.directory(home) as directory_fd:
         try:
-            os.unlink(RECEIPT_NAME, dir_fd=directory_fd)
+            os.unlink(name, dir_fd=directory_fd)
         except FileNotFoundError:
             return
         except OSError:
@@ -339,17 +394,56 @@ def dotenv_names(home):
     return names
 
 
+def _lock(fd, mode):
+    try:
+        fcntl.flock(fd, mode | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise KeePassError("busy") from None
+
+
 def command_read(home):
+    # Steady-state reads share a lock. Migration and pruning modify the approved set;
+    # reacquire exclusively and reload both files rather than upgrading a stale snapshot.
+    with state.directory(home) as fd:
+        _lock(fd, fcntl.LOCK_SH)
+        if _read_locked(home, exclusive=False):
+            return
+        _lock(fd, fcntl.LOCK_EX)
+        _read_locked(home, exclusive=True)
+
+
+def _read_locked(home, *, exclusive):
     cfg = load_config(home)
     refs = settings(cfg)
+    approved = read_approved(home)
+    if pending_names(cfg, approved):
+        raise KeePassError("unapproved")  # before opening the socket, including at discovery
+    migrate = approved is None
+    prune = not migrate and len(approved) > len(refs)
+    if (migrate or prune) and not exclusive:
+        return False
+    if prune:
+        # A strict subset retires approvals even while the GUI is locked. Remove the
+        # larger set first: an interrupted rewrite must leave consent required.
+        _write_private(home, APPROVAL_REQUIRED, b"")
+        clear_record(home, APPROVED_NAME)
+        write_approved(home, cfg)
     output = render(cfg, fetch(home, cfg, refs))
-    clear_failure_receipt(home)  # before any value is printed; a failed clear prints nothing
+    if migrate:
+        _write_private(home, APPROVAL_REQUIRED, b"")
+    clear_record(home, RECEIPT_NAME)  # before any value is printed; a failed clear prints nothing
     sys.stdout.write(output)  # single write after every value validated
     sys.stdout.flush()
+    if migrate:
+        try:
+            write_approved(home, cfg)
+        except KeePassError:
+            pass  # a delivered read cannot be retracted; the marker blocks a second bootstrap
     try:  # only after delivery, and never able to change a delivered read's result
         write_success_receipt(home, len(cfg["map"]))
     except KeePassError:
         pass
+    return True
 
 
 def command_status(home):
@@ -357,13 +451,23 @@ def command_status(home):
     success = read_success_receipt(home)
     cfg = load_config(home)
     settings(cfg)
+    try:
+        pending = pending_names(cfg, read_approved(home))
+    except KeePassError:
+        pending = None  # still report pairing and group health, never print the record
     with authenticated(home, timeout(cfg)) as (client, association):
         groups = client.request("get-database-groups")
         identity(groups, association)
         validate_groups(groups, cfg)
         refuse_urlless_crash(client, cfg)  # "ready" must not be printed when read would refuse
         urlless_crash = crashes_without_url(client)
-    print(f"KeePassXC env helper: ready ({len(cfg['map'])} configured, group verified; entries not read).")
+    status = "ready" if pending == [] else "approval required"
+    print(f"KeePassXC env helper: {status} ({len(cfg['map'])} configured, group verified; entries not read).")
+    if pending is None:
+        print("warning: the approval record is unsafe or malformed; reads are blocked. Run consent to replace it.")
+    else:
+        for name in pending:
+            print(f"warning: {name} is mapped but not approved yet; no keys will load until you run consent.")
     if urlless_crash:
         print("warning: KeePassXC 2.8.0 crashes when a looked-up entry has no URL (KeePassXC issue 13865); "
               "keep a URL on every mapped entry.")
@@ -381,6 +485,16 @@ def command_status(home):
 
 
 def command_associate(home):
+    # Invalidate old approvals before a fresh pairing can become visible. An existing
+    # association, including a failed plain associate, must be left untouched.
+    with state.directory(home) as fd:
+        try:
+            os.stat("association.json", dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            _write_private(home, APPROVAL_REQUIRED, b"")
+            clear_record(home, APPROVED_NAME)
+        else:
+            raise KeePassError("state")
     print("Approve the association request in the unlocked KeePassXC window.", file=sys.stderr)
     associate(home)
     print("KeePassXC env helper: associated.")
@@ -402,8 +516,10 @@ def command_consent(home):
     """One interactive fresh read so the operator can Allow + Remember each entry; prints no values."""
     cfg = load_config(home)
     refs = settings(cfg)
+    _write_private(home, APPROVAL_REQUIRED, b"")
     print("Approve access to each entry (tick Remember) in the unlocked KeePassXC window.", file=sys.stderr)
     render(cfg, fetch(home, cfg, refs, budget=CONSENT_BUDGET))  # same value checks as read; discarded
+    write_approved(home, cfg)
     print(f"KeePassXC env helper: access approved for {len(refs)} configured entries; values not printed.")
 
 
@@ -439,8 +555,13 @@ def main(argv=None):
     try:
         home = home_path(args.home)
         refuse_combined(home)
-        if args.replace:
-            command_reassociate(home)
+        if args.action in ("associate", "consent", "remove"):
+            with state.directory(home, create=args.action == "associate" and not args.replace) as fd:
+                _lock(fd, fcntl.LOCK_EX)
+                if args.replace:
+                    command_reassociate(home)
+                else:
+                    COMMANDS[args.action](home)
         else:
             COMMANDS[args.action](home)
     except KeePassError as exc:

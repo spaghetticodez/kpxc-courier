@@ -102,8 +102,10 @@ copy of the plugin and its own pairing.
    `python` must be an absolute path. `status` verifies the pairing and the group without reading
    any entry.
 
-After adding an entry to `map`, run `kpxc consent` again **before** restarting Hermes: the helper
-delivers all values or none.
+After adding an entry to `map`, run `kpxc consent --home ~/.hermes` again. Once the profile has
+an approval record, a new UUID blocks the whole read **before** the helper contacts KeePassXC.
+For an existing 0.3.x pairing, the first successful read records the current mapping; run consent
+before changing it. The helper cannot tell whether you clicked **Remember**.
 
 ## Security and disclosure
 
@@ -117,7 +119,9 @@ delivers all values or none.
   its stderr is discarded and never appears in a message.
 - **Stored credential:** the helper, not the plugin, keeps the pairing key in
   `<profile home>/keepassxc/association.json` (mode `0600`). Treat it as a credential. It also writes
-  two small receipts there (a failure category or a count, and a time; never a value).
+  two small receipts there (a failure category or a count, and a time), `approved.json` (format
+  version, entry UUIDs and timestamp), and an empty `approval-required` marker. These files are
+  private (`0600`) and contain no entry values. Do not delete the marker or copy it between homes.
   The plugin writes nothing and reads only the failure receipt, and only if this run wrote it.
 - **Redaction:** Hermes exact-redacts applied secret-source values that are secret-named or
   credential-shaped and at least 8 characters long.
@@ -141,6 +145,8 @@ Hermes logs `KeePassXC read failed: <category>` with a hint that contains the ex
 |---|---|
 | `locked` | Unlock KeePassXC, then restart Hermes |
 | `unavailable` | Start KeePassXC with Browser Integration enabled |
+| `unapproved` | Check the mapping with `kpxc status --home ~/.hermes`, then run `kpxc consent --home ~/.hermes` |
+| `busy` | Wait for the other helper operation to finish and retry; no need to pair again |
 | `association`, `state` | Pair again: `kpxc associate`, then `kpxc consent` |
 | `timeout` | Raise `timeout_seconds` in `env.json` (at most 10) and in `secrets.kpxc_courier` |
 | `config`, `scope` | Check `env.json`: `group`, `group_uuid`, entry UUIDs, modes `0700`/`0600` |

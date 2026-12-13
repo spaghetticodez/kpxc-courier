@@ -3,6 +3,19 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
+## In development: local entry approvals (not released)
+
+On 2026-12-13 the isolated suite on Hermes `05862f9e402` passed 347 tests with three expected
+failures in **stock `secrets.command`**, not the plugin. That parser drops or changes some helper
+output containing quotes or backslashes. The plugin's own exact-value tests passed. Offline plugin
+validation passed all 15 checks without warnings. The focused approval, plugin and integration
+tests passed on both 0.23.2 and 1.0.3 (107 each); the 40 approval tests also passed without Hermes.
+
+These tests used disposable profiles and synthetic data. They check the pre-socket refusal,
+legacy migration, pairing changes, interrupted writes and contention. They do **not** establish
+human consent or remembered permissions. The real-window results below apply to earlier code;
+the approval changes have not been tested with a real KeePassXC window.
+
 ## Automated tests (version 0.3.0)
 
 The tests talk to a synthetic KeePassXC Browser Integration server on a real encrypted AF_UNIX socket.
