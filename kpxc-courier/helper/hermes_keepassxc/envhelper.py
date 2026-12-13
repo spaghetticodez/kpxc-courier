@@ -7,8 +7,9 @@ interpreter of a venv that holds only PyNaCl::
     <venv>/bin/python -I -B <plugin dir>/helper <action> --home <profile home>
 
 The plugin runs ``read`` this way. The same form serves the manual actions (``status``,
-``associate``, ``consent``, ``remove``) and a stock ``secrets.command`` entry, where the profile
-home must be explicit because Hermes passes the helper its process environment, not the routed home.
+``associate``, ``consent``, ``remove``, ``map-list``, ``map-add``, ``map-remove``) and a stock
+``secrets.command`` entry. The profile home must be explicit because Hermes passes the helper its
+process environment, not the routed home.
 Use an absolute interpreter path (a per-fetch environment may carry no PATH), ``-I`` (ignores any
 inherited PYTHONPATH) and ``-B`` (no bytecode written into the plugin directory).
 
@@ -31,7 +32,7 @@ import subprocess
 import sys
 
 from . import state
-from .config import UUID, settings, timeout, validate_groups
+from .config import ENV_NAME, UUID, group_name, group_uuids, settings, timeout, validate_groups
 from .errors import MESSAGES, KeePassError
 from .protocol import parse_object
 from .service import (associate, authenticated, crashes_without_url, fetch, identity, reassociate,
@@ -214,8 +215,14 @@ def pending_names(cfg, approved):
 
 
 def write_approved(home, cfg):
-    uuids = sorted(ref["uuid"] for ref in cfg["map"].values())
-    _write_receipt(home, APPROVED_NAME, {"version": 1, "uuids": uuids, "time": _now()}, validate_approved)
+    _save_approvals(home, {ref["uuid"] for ref in cfg["map"].values()})
+
+
+def _save_approvals(home, uuids):
+    if uuids:
+        _write_receipt(home, APPROVED_NAME, {"version": 1, "uuids": sorted(uuids), "time": _now()}, validate_approved)
+    else:
+        clear_record(home, APPROVED_NAME)  # approval-required still blocks legacy migration
 
 
 def clear_record(home, name):
@@ -343,12 +350,14 @@ def home_path(value):
     return home
 
 
-def load_config(home):
+def load_config(home, *, optional=False):
     """Owner-only, regular, single-link, size-capped strict JSON under the private state dir."""
     with state.directory(home) as directory_fd:
         try:
             fd = os.open(CONFIG_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
         except FileNotFoundError:
+            if optional:
+                return None
             raise KeePassError("config") from None
         except OSError:
             raise KeePassError("state") from None
@@ -512,13 +521,20 @@ def command_reassociate(home):
               "(Database Settings > Browser Integration); it keeps working until you do.")
 
 
+def _confirm_entries(home, cfg, refs):
+    print("Approve access to each entry (tick Remember) in the unlocked KeePassXC window.", file=sys.stderr)
+    render(cfg, fetch(home, cfg, refs, budget=CONSENT_BUDGET))  # validate all, discard the output
+
+
 def command_consent(home):
     """One interactive fresh read so the operator can Allow + Remember each entry; prints no values."""
     cfg = load_config(home)
     refs = settings(cfg)
     _write_private(home, APPROVAL_REQUIRED, b"")
-    print("Approve access to each entry (tick Remember) in the unlocked KeePassXC window.", file=sys.stderr)
-    render(cfg, fetch(home, cfg, refs, budget=CONSENT_BUDGET))  # same value checks as read; discarded
+    before = _map_snapshot(home)
+    _confirm_entries(home, cfg, refs)
+    if _map_snapshot(home) != before:
+        raise MapError("Profile changed during consent. Check map-list and retry.")
     write_approved(home, cfg)
     print(f"KeePassXC env helper: access approved for {len(refs)} configured entries; values not printed.")
 
@@ -528,23 +544,195 @@ def command_remove(home):
     print("KeePassXC env helper: association removed (also remove it in KeePassXC settings).")
 
 
+class MapError(Exception):
+    """Fixed, operator-facing diagnostic for a refused edit."""
+
+
+def _first_map(home, group):
+    if group is None:
+        raise MapError("The first entry needs --group with the dedicated group name.")
+    group_name(group)
+    with authenticated(home, timeout({})) as (client, association):
+        groups = client.request("get-database-groups")
+        identity(groups, association)
+        matches = group_uuids(groups, group)
+    if len(matches) != 1:
+        raise MapError("KeePassXC must have exactly one group with that name.")
+    return {"enabled": True, "group": group, "group_uuid": matches[0], "map": {}}
+
+
+def _encode_config(cfg):
+    raw = (json.dumps(cfg, indent=2) + "\n").encode()
+    if len(raw) > MAX_CONFIG:
+        raise KeePassError("config")
+    return raw
+
+
+def _map_snapshot(home):
+    """Detect edits outside the helper lock, without reading pairing material."""
+    with state.directory(home) as fd:
+        directory = os.fstat(fd)
+        snapshot = {"directory": (directory.st_dev, directory.st_ino)}
+        for name in (CONFIG_NAME, "association.json", APPROVED_NAME, APPROVAL_REQUIRED):
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                snapshot[name] = None
+            else:
+                snapshot[name] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        return snapshot
+
+
+def _same_map(before, after):
+    return all(before[key] == after[key] for key in ("directory", CONFIG_NAME, "association.json"))
+
+
+def _begin_edit(home):
+    before = _map_snapshot(home)
+    try:
+        previous = _read_receipt(home, APPROVED_NAME, validate_approved, MAX_APPROVED)
+    except KeePassError:
+        raise MapError("Unsafe approval record. Check the existing mapping and run consent before editing.") from None
+    return before, previous
+
+
+def _publish_map(home, original, raw, uuids, *, confirm=False):
+    """With the exclusive lock held, change approvals first and switch the map last."""
+    before, previous = original
+    approved = set(previous["uuids"]) if previous else set()
+    desired = uuids if confirm else approved.intersection(uuids)
+    if _map_snapshot(home) != before:
+        raise MapError("Profile changed during the edit. Check map-list and retry.")
+    try:
+        _write_private(home, APPROVAL_REQUIRED, b"")
+        if desired != approved or confirm:
+            _save_approvals(home, desired)
+        if not _same_map(before, _map_snapshot(home)):
+            raise MapError("Profile changed during publication. Check map-list before retrying.")
+        _write_private(home, CONFIG_NAME, raw)
+    except KeePassError:
+        # A rename may have succeeded before its directory fsync failed. Never
+        # restore old approvals onto a different map or a different pairing.
+        current = _map_snapshot(home)
+        if not _same_map(before, current):
+            raise MapError("Map may have changed. Check map-list before retrying.") from None
+        if current[APPROVED_NAME] != before[APPROVED_NAME]:
+            if previous is None:
+                clear_record(home, APPROVED_NAME)
+            else:
+                _write_receipt(home, APPROVED_NAME, previous, validate_approved)
+        if before[APPROVAL_REQUIRED] is None and current[APPROVAL_REQUIRED] is not None:
+            clear_record(home, APPROVAL_REQUIRED)
+        raise MapError("Could not save the mapping. Check storage and retry.") from None
+
+
+def command_map_add(home, args):
+    if not ENV_NAME.fullmatch(args.name or ""):
+        raise MapError("--name must be an environment variable name.")
+    entry = (args.uuid or "").strip().lower()
+    if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", entry):
+        entry = entry.replace("-", "")
+    if not UUID.fullmatch(entry):
+        raise MapError("--uuid must be a 32-digit hexadecimal entry UUID, optionally dashed.")
+    original = _begin_edit(home)
+    cfg = load_config(home, optional=True)
+    if cfg is None:
+        cfg = _first_map(home, args.group)
+    else:
+        refs = settings(cfg)
+        if args.group is not None and args.group != cfg["group"]:
+            raise MapError("The existing map uses a different group.")
+        if args.name in cfg["map"] or any(ref["uuid"] == entry for ref in refs):
+            raise MapError("That name or entry is already mapped.")
+        if len(refs) >= MAX_MAPPED:
+            raise MapError(f"At most {MAX_MAPPED} entries can be mapped.")
+    cfg["map"][args.name] = {"uuid": entry, "field": "password"}
+    # An assertion about the previous map cannot cover the new UUID.
+    cfg.pop("entries_have_urls", None)
+    if args.entries_have_urls:
+        cfg["entries_have_urls"] = True
+    refs = settings(cfg)
+    raw = _encode_config(cfg)
+    uuids = {ref["uuid"] for ref in refs}
+    if args.no_consent:
+        _publish_map(home, original, raw, uuids - {entry})
+        print(f"Mapped {args.name}; no keys will load until you run consent.")
+        if not args.entries_have_urls:
+            print('On KeePassXC 2.8.0, give every mapped entry a URL, then set "entries_have_urls": true '
+                  'in env.json before consent.')
+        return
+    try:
+        _confirm_entries(home, cfg, refs)
+    except KeePassError as exc:
+        if exc.category == "keepassxc_bug":
+            raise MapError("KeePassXC 2.8.0: give every mapped entry a URL, including the new one, "
+                           "then retry with --entries-have-urls. No entry was read.") from None
+        raise
+    _publish_map(home, original, raw, uuids, confirm=True)
+    print(f"Mapped {args.name}. All mapped entries approved; values not printed.")
+
+
+def command_map_remove(home, args):
+    original = _begin_edit(home)
+    cfg = load_config(home)
+    settings(cfg)
+    if args.name not in cfg["map"]:
+        raise MapError("That name is not mapped.")
+    if len(cfg["map"]) == 1:
+        raise MapError("Cannot remove the last name. Disable the secret source instead.")
+    del cfg["map"][args.name]
+    refs = settings(cfg)
+    raw = _encode_config(cfg)
+    _publish_map(home, original, raw, {ref["uuid"] for ref in refs})
+    print(f"Removed {args.name}. This does not revoke values already loaded.")
+
+
+def command_map_list(home):
+    with state.directory(home) as fd:
+        _lock(fd, fcntl.LOCK_SH)
+        cfg = load_config(home)
+        settings(cfg)
+        approved = read_approved(home)
+    label = cfg["group"] if cfg["group"].isprintable() else repr(cfg["group"])
+    print(f"group: {label} ({cfg['group_uuid']})")
+    for name, ref in cfg["map"].items():
+        if approved is None:
+            label = "approval not recorded"
+        else:
+            label = "approved" if ref["uuid"] in approved else "not approved yet"
+        print(f"{name}  {ref['uuid']}  {label}")
+
+
 COMMANDS = {"read": command_read, "status": command_status, "associate": command_associate,
-            "consent": command_consent, "remove": command_remove}
+            "consent": command_consent, "remove": command_remove, "map-list": command_map_list}
 PROG = "kpxc-courier helper"
-USAGE = "<venv>/bin/python -I -B <plugin dir>/helper {read,status,associate,consent,remove} --home HOME"
+MAP_EDITS = {"map-add": command_map_add, "map-remove": command_map_remove}
+USAGE = "<venv>/bin/python -I -B <plugin dir>/helper {" + ",".join(COMMANDS | MAP_EDITS) + "} --home HOME"
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog=PROG, usage=USAGE + " [--notify] [--replace]",
-                                     description="KeePassXC helper of the kpxc-courier Hermes plugin")
-    parser.add_argument("action", choices=sorted(COMMANDS))
+    parser = argparse.ArgumentParser(prog=PROG, usage=USAGE + " [--notify] [--replace] [map options]",
+                                     allow_abbrev=False, description="KeePassXC helper of the kpxc-courier plugin")
+    parser.add_argument("action", choices=sorted(COMMANDS | MAP_EDITS))
     parser.add_argument("--home", required=True, help="absolute Hermes profile home")
     parser.add_argument("--notify", action="store_true",
                         help="read only: show a desktop notification (fixed text) if the read fails")
     parser.add_argument("--replace", action="store_true",
                         help="associate only: pair again with the same database and replace the current "
                              "association after the new one is verified")
+    parser.add_argument("--name", help="mapping's environment variable name")
+    parser.add_argument("--uuid", help="map-add: entry UUID from KeePassXC")
+    parser.add_argument("--group", help="map-add: unique group name (required on first add)")
+    parser.add_argument("--entries-have-urls", action="store_true", help="map-add: confirm URLs on all mapped entries")
+    parser.add_argument("--no-consent", action="store_true", help="map-add: defer consent; blocks all automatic reads")
     args = parser.parse_args(argv)
+    if args.notify and (args.action in MAP_EDITS or args.action == "map-list"):
+        parser.error("--notify is not valid for mapping commands")
+    if args.name is not None and args.action not in MAP_EDITS:
+        parser.error("--name requires a map edit")
+    if args.action != "map-add" and (args.uuid is not None or args.group is not None
+                                     or args.entries_have_urls or args.no_consent):
+        parser.error("--uuid, --group, --entries-have-urls and --no-consent require map-add")
     if args.replace and args.action != "associate":
         parser.error("--replace is only valid with associate")
     refusal = interpreter_refusal()
@@ -555,15 +743,20 @@ def main(argv=None):
     try:
         home = home_path(args.home)
         refuse_combined(home)
-        if args.action in ("associate", "consent", "remove"):
+        if args.action in ("associate", "consent", "remove") or args.action in MAP_EDITS:
             with state.directory(home, create=args.action == "associate" and not args.replace) as fd:
                 _lock(fd, fcntl.LOCK_EX)
                 if args.replace:
                     command_reassociate(home)
+                elif args.action in MAP_EDITS:
+                    MAP_EDITS[args.action](home, args)
                 else:
                     COMMANDS[args.action](home)
         else:
             COMMANDS[args.action](home)
+    except MapError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return 2
     except KeePassError as exc:
         message, code, category = str(exc), 2, exc.category
     except Exception as exc:  # never echo values or paths

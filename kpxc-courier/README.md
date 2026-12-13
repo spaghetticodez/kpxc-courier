@@ -102,10 +102,16 @@ copy of the plugin and its own pairing.
    `python` must be an absolute path. `status` verifies the pairing and the group without reading
    any entry.
 
-After adding an entry to `map`, run `kpxc consent --home ~/.hermes` again. Once the profile has
+After manually adding an entry to `map`, run `kpxc consent --home ~/.hermes` again. Once the profile has
 an approval record, a new UUID blocks the whole read **before** the helper contacts KeePassXC.
 For an existing 0.3.x pairing, the first successful read records the current mapping; run consent
 before changing it. The helper cannot tell whether you clicked **Remember**.
+
+**Development build only:** after pairing, the helper's `map-add` can create or extend the map
+and request consent before saving. On KeePassXC 2.8.0, give all entries URLs and confirm with
+`--entries-have-urls` on every add. `map-list` shows local names, UUIDs and approval status;
+`map-remove` drops one mapping, not the entry in KeePassXC. Neither contacts the GUI. These
+commands do not print entry values. Keep mapping metadata and terminal history private.
 
 ## Security and disclosure
 
@@ -122,6 +128,7 @@ before changing it. The helper cannot tell whether you clicked **Remember**.
   two small receipts there (a failure category or a count, and a time), `approved.json` (format
   version, entry UUIDs and timestamp), and an empty `approval-required` marker. These files are
   private (`0600`) and contain no entry values. Do not delete the marker or copy it between homes.
+  Mapping edits also write `env.json` (`0600`), with mapping metadata, not passwords.
   The plugin writes nothing and reads only the failure receipt, and only if this run wrote it.
 - **Redaction:** Hermes exact-redacts applied secret-source values that are secret-named or
   credential-shaped and at least 8 characters long.

@@ -30,7 +30,10 @@ kpxc() { ~/.local/share/kpxc-courier-venv/bin/python -I -B ~/.hermes/plugins/kpx
 |---|---|---|
 | `associate` | Pairs this profile home with the active database | Yes (120 s) |
 | `associate --replace` | Rotates the pairing key ([below](#rotate-the-pairing-key)) | Yes (120 s) |
-| `consent` | Reads every mapped entry once so you can tick **Remember** and **Allow**; prints no values | Per entry (120 s) |
+| `consent` | Reads every mapped entry once so you can tick **Remember** and **Allow**; prints no values | As needed (120 s for the set) |
+| `map-add` | Validates and approves the proposed map before saving it | As needed (120 s for the set) |
+| `map-list` | Shows the local group, names, UUIDs and approval state | No socket |
+| `map-remove` | Removes one mapping and retires its local approval | No socket |
 | `status` | Verifies pairing and group; shows the last success and failure; never reads an entry | No |
 | `read` | Prints `NAME="value"` lines, all or none. This is what the plugin runs | No, if access was remembered |
 | `remove` | Deletes the local pairing file | No |
@@ -64,6 +67,44 @@ you, a regular file and not a symlink.
 | `entries_have_urls` | Your statement that every mapped entry has a URL. Needed on KeePassXC 2.8.0 only ([below](#keepassxc-280-mapped-entries-need-a-url)) |
 
 Entries are selected by UUID, never by URL or title; see [UUID selection](UUID_SELECTION.md).
+
+## Guided mapping (development build only)
+
+These are actions of the standalone helper, not built-in Hermes commands. Pair the profile first.
+You can then create the map without manually looking up the group UUID. Use the entry UUID from
+KeePassXC's Properties, never its password. Use a private terminal: names, the group and UUIDs
+can appear in arguments, shell history and `map-list` output.
+
+```sh
+kpxc map-add --home ~/.hermes --group Hermes --name EXAMPLE_API_KEY --uuid '<entry UUID>'
+kpxc map-list --home ~/.hermes
+```
+
+**KeePassXC 2.8.0:** give every mapped entry a URL first, then include `--entries-have-urls`
+on **each** `map-add`. The previous declaration cannot cover a new entry. The helper does not
+check the URL by reading the entry: that lookup itself could crash this version.
+
+- The first add resolves exactly one group by name. Later additions reuse it. Entry UUIDs may
+  be 32 hex digits or in standard dashed form. Names and UUIDs must each be unique.
+- By default the helper verifies all proposed entries together, using the same rules as `read`.
+  Select **Remember** and **Allow** when asked. Denial, timeout or failed validation leaves the
+  local map and approvals unchanged. A choice already made inside KeePassXC is not undone.
+- `--no-consent` saves a pending mapping instead. It skips entry lookups, but a first add still
+  needs the unlocked GUI for group lookup. **No automatic reads for this profile will succeed**
+  until you run `consent` or remove the pending mapping from an otherwise approved map. If you
+  omitted the URL flag on 2.8.0, verify all URLs and set `"entries_have_urls": true` in `env.json`
+  before running `consent`, even if you have since removed the pending name.
+- `kpxc map-remove --home ~/.hermes --name EXAMPLE_API_KEY` removes one name, not the pairing
+  or the KeePassXC entry. The last name cannot be removed; disable the source instead. Removing
+  an entry does not revoke a remembered GUI decision or erase values already in running processes.
+
+The helper takes a nonblocking writer lock and checks for external edits after the dialog.
+It writes the marker and approvals first, then replaces `env.json` last. Each file replacement is
+atomic, not the whole operation. On a write error before the switch it attempts to restore the
+prior approval state if the map and pairing are unchanged. After an interruption or sync error,
+check `map-list` before retrying. An interrupted addition may leave extra approvals that `read`
+prunes against the old map. An interrupted removal may block reads; retry the removal or verify
+the remaining map before running `consent`. Do not edit the files concurrently.
 
 ## Entry approvals
 

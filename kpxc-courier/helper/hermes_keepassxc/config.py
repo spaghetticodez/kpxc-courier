@@ -34,16 +34,20 @@ def timeout(cfg):
     return float(value)
 
 
+def group_name(name):
+    if (not isinstance(name, str) or not name or name != name.strip() or len(name) > 128
+            or any(ord(c) < 32 for c in name)):
+        raise KeePassError("config")
+    return name
+
+
 def settings(cfg):
     if not isinstance(cfg, dict) or cfg.get("enabled") is not True:
         raise KeePassError("config")
     # The operator's statement that every mapped entry has a URL (see service.refuse_urlless_crash).
     if not isinstance(cfg.get("entries_have_urls", False), bool):
         raise KeePassError("config")
-    name = cfg.get("group")
-    if (not isinstance(name, str) or not name or name != name.strip() or len(name) > 128
-            or any(ord(c) < 32 for c in name)):
-        raise KeePassError("config")
+    group_name(cfg.get("group"))
     uuid(cfg.get("group_uuid"))
     timeout(cfg)
     data = cfg.get("map")
@@ -62,7 +66,7 @@ def settings(cfg):
     return refs
 
 
-def validate_groups(payload, cfg):
+def group_uuids(payload, target):
     wrapper = payload.get("groups")
     if not isinstance(wrapper, dict) or not isinstance(wrapper.get("groups"), list):
         raise KeePassError("scope")
@@ -77,8 +81,12 @@ def validate_groups(payload, cfg):
                 or not isinstance(name, str) or not isinstance(children, list)):
             raise KeePassError("scope")
         seen.add(identity)
-        if name == cfg["group"]:
+        if name == target:
             matches.append(identity)
         pending.extend((child, depth + 1) for child in children)
-    if matches != [cfg["group_uuid"]]:
+    return matches
+
+
+def validate_groups(payload, cfg):
+    if group_uuids(payload, cfg["group"]) != [cfg["group_uuid"]]:
         raise KeePassError("scope")

@@ -3,7 +3,24 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
-## In development: local entry approvals (not released)
+## In development: guided mapping (not released)
+
+Full offline runs on 2026-12-13 with Python 3.14 and disposable profiles:
+
+| Environment | Result |
+|---|---|
+| Hermes `05862f9e402` | 411 passed, 3 expected failures |
+| Hermes 1.0.3 | 411 passed, 3 expected failures |
+| Hermes 0.23.2 | 414 passed, 10 upstream deprecation warnings |
+| Helper without Hermes | 307 passed, 13 Hermes-dependent skips |
+
+The expected failures are the stock `secrets.command` cases described below. Offline validation
+on `05862f9e402` passed all 15 checks without warnings. The mapping tests cover the helper
+launcher, consent failures, the 2.8.0 URL check, concurrent edits, nonblocking locks, failed
+renames, interruption between writes and a directory sync failure after the map switch.
+They use synthetic entries and injected failures, not a power-loss test or real-window approval.
+
+## In development: local entry approvals (earlier checkpoint)
 
 On 2026-12-13 the isolated suite on Hermes `05862f9e402` passed 347 tests with three expected
 failures in **stock `secrets.command`**, not the plugin. That parser drops or changes some helper
