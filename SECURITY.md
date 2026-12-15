@@ -8,8 +8,10 @@ Report vulnerabilities privately: open a security advisory on this repository
 Please do not open a public issue for them.
 
 Never include vault contents, API keys or anything from
-`<profile home>/keepassxc/association.json` in a report. Entry and group UUIDs, variable names and
-the helper's `status` output are safe to share.
+`<profile home>/keepassxc/association.json` in a report. Share the failure category, not raw logs,
+configuration files or screenshots. Replace group and variable names, UUIDs, personal paths and
+other identifying details with examples. The helper's `status` can include mapping names; its
+`read` output contains credentials and must never be shared.
 
 Useful in a report: the plugin version or commit, the Hermes, KeePassXC and Python versions, and the
 steps that show the problem.

@@ -7,7 +7,8 @@ body:
       value: |
         **Do not paste secrets.** No API keys, no vault contents, and nothing from
         `<profile home>/keepassxc/association.json` (it holds the pairing key).
-        Entry and group UUIDs, variable names and the helper's `status` output are safe to share.
+        Never paste `read` output. Omit configuration files and raw logs. Replace variable and group
+        names, UUIDs and personal paths with examples. Report security issues privately.
   - type: textarea
     id: what
     attributes:
@@ -24,6 +25,8 @@ body:
         - none shown
         - locked
         - unavailable
+        - unapproved
+        - busy
         - association
         - state
         - scope
@@ -41,10 +44,11 @@ body:
   - type: textarea
     id: status
     attributes:
-      label: Helper status output
+      label: Status summary (redacted)
       description: |
-        Output of `<venv>/bin/python -I -B <plugin dir>/helper status --home <profile home>`.
-        It prints no values.
+        Summarize the last helper result, such as a failure category or number of entries.
+        In the development build, local `/kpxc` reads receipts without a new vault lookup.
+        Do not run a fresh read for this report.
       render: text
   - type: input
     id: plugin

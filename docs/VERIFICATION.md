@@ -3,6 +3,29 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
+## 0.4.0 development: setup walkthrough (not released)
+
+On 2026-12-15 the runtime from `6faa603` was tested offline on Hermes 0.23.2, 1.0.4 and
+`ecfc138218e`. The plugin was **already staged and selected** in each disposable profile. The
+walkthrough built a fresh Python 3.14 helper venv from local hash-checked wheels, ran the stock
+Hermes CLI and used a synthetic encrypted socket reporting KeePassXC 2.8.0.
+
+| Operation | Observed on all three cores |
+|---|---|
+| Configure the interpreter, keep the source off, show help and pair | No entry lookups |
+| Add the first entry with its group name, then add a second | One entry lookup, then two; both adds approved |
+| List and check status with the source off | No entry lookups |
+| Enable the source, then run `hermes kpxc status` | Two entry lookups during discovery; Hermes reported two secrets applied |
+| Direct `map-list`, toggle notices on and off, pause and remove one mapping | No entry lookups |
+| Run `consent` again, then check status while paused | One lookup for consent, none for status |
+
+**Fresh installation is unverified.** On 0.23.2 and `ecfc138218e`, a separate installation from a
+local Git repository stopped before plugin publication. Even with managed Python and `uv` supplied,
+the Hermes package manager needed its own uncached dependencies and the sandbox had no network.
+This is not a test of installation from the public repository or catalog. The walkthrough does not
+verify a real KeePassXC dialog, remembered permissions, notification delivery or a live upgrade.
+The real-window results below apply to 0.3.0 only.
+
 ## In development: optional desktop notices (not released)
 
 On 2026-12-15 the full isolated Python 3.14 suite on Hermes `ecfc138218e` passed 575 tests, with

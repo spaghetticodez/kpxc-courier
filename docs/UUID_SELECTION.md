@@ -2,8 +2,10 @@
 
 ## How an entry is selected
 
-The helper derives `keepassxc://by-uuid/<uuid>` from every configured entry UUID before any socket
-I/O and sends that as the lookup URL. Entry UUIDs must be exactly 32 lowercase hex characters.
+For automatic reads, the helper derives `keepassxc://by-uuid/<uuid>` from every configured entry UUID
+before opening the socket and sends that as the lookup URL. Stored UUIDs must be exactly 32 lowercase
+hex characters. The development `hermes kpxc map add` command also accepts uppercase hex and standard
+dashed UUIDs, converting them to the stored form. The first add looks up the group by name.
 The entry's own URL field is not used for matching, so there is no need to add a synthetic alias URL
 to the database. (KeePassXC 2.8.0 still needs *some* URL on the entry because of a crash bug; see the
 [helper guide](HELPER.md#keepassxc-280-mapped-entries-need-a-url).)
@@ -31,13 +33,13 @@ An older alias form, `https://<same-uuid>.hermes.invalid/`, still validates and 
 UUID selector. The alias is **never sent as a fallback**, even when the UUID read fails.
 
 Rejected before the socket is opened: a selector for a different UUID, by-path selectors, shared
-URLs, null or empty URLs, a trailing slash, a query string or a fragment. UUIDs are validated, not
-case-normalized or repaired. The configuration you pass in is not modified, and the helper never
-edits database entries.
+URLs, null or empty URLs, a trailing slash, a query string or a fragment. Reading an existing map
+does not repair its UUIDs or rewrite `env.json`. The helper never edits database entries.
 
 ## Checks on every read
 
-- The whole configuration is validated before any I/O.
+- The helper validates the whole mapping before contacting KeePassXC. In the development build
+  it also checks [local entry approvals](HELPER.md#entry-approvals) before an automatic read.
 - The stored database hash and the pairing identity must match on every authenticated reply.
 - The group tree is bounded, and exactly one group may carry the configured name and UUID.
 - Exactly one entry must come back, with the configured UUID and group. A missing, extra,

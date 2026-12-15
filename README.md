@@ -1,16 +1,22 @@
 # kpxc-courier
 
 **Unofficial** KeePassXC secret source for [Hermes Agent](https://github.com/NousResearch/hermes-agent):
-it loads the API keys you approved from your unlocked KeePassXC when Hermes starts, so they don't sit
-in plaintext in `~/.hermes/.env`. Not affiliated with or endorsed by the KeePassXC project.
+it loads the API keys you map from an unlocked KeePassXC when Hermes loads a profile's secret sources.
+You don't need a plaintext copy in `.env`. Not affiliated with or endorsed by the KeePassXC project.
 
 It never asks for your master password, never unlocks or exports the database, and has no plaintext
 fallback. Your desktop keyring stays as it is.
 
-**Start with the [plugin README](kpxc-courier/README.md)**: setup, security and disclosure, troubleshooting.
+## Choose your version
 
-> **Preview.** Linux only. The helper needs Python 3.14. Tested with KeePassXC 2.7.12 and 2.8.0
-> and with Hermes 0.23.2, 0.23.6 and a December 2026 `main`. See [what was tested](docs/VERIFICATION.md).
+| Version | Where to start |
+|---|---|
+| 0.3.0 — released preview | [Setup for the catalog pin](https://github.com/spaghetticodez/kpxc-courier/blob/7665eff992a18b38c21db8c59905bd9e9e1d532f/kpxc-courier/README.md#setup). Uses the direct helper and a manual mapping. |
+| 0.4.0 — unreleased | [Development setup](kpxc-courier/README.md#setup) and [upgrade precautions](kpxc-courier/README.md#upgrading-from-03x). Adds guided mapping, local approvals, local `/kpxc` and optional desktop notices. |
+
+Linux only. Requires Hermes 0.23.2 or newer and a Python 3.14 helper environment. **KeePassXC
+2.8.0 needs a URL on every mapped entry** [to avoid a crash](docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url).
+The earlier GUI tests do not qualify the development build. See [what was tested](docs/VERIFICATION.md).
 
 ## What is in this repository
 
@@ -23,13 +29,11 @@ fallback. Your desktop keyring stays as it is.
 | `scripts/hermes_drift_check.py` | Static check of a Hermes source tree after an update |
 | `tests/` | Tests against a synthetic KeePassXC socket server; no real vault is involved |
 
-Install only the `kpxc-courier/` directory:
-
-```sh
-hermes plugins install spaghetticodez/kpxc-courier#kpxc-courier --enable
-```
-
 ## Running the tests
+
+**Use a sandbox or disposable session, never a running personal KeePassXC session.** Some tests
+bind sockets in `XDG_RUNTIME_DIR` or `/run/user/<uid>`. Isolate those paths, the home, Hermes home
+and runtime, XDG directories and temporary directory before importing Hermes or running pytest.
 
 The helper tests need Python 3.14 with `pytest` and the packages in `kpxc-courier/helper/requirements.txt`.
 The plugin tests also need a Hermes source checkout on `PYTHONPATH`.
@@ -39,13 +43,9 @@ python -m pytest tests                                  # helper tests; plugin t
 PYTHONPATH=/path/to/hermes-agent python -m pytest tests # everything
 ```
 
-Some tests bind a socket in `XDG_RUNTIME_DIR` or `/run/user/<uid>`; run them in a sandbox or a
-disposable session, never against a running KeePassXC.
-
 ## Reporting a security problem
 
-Open a GitHub security advisory on this repository (Security → Report a vulnerability). Please do not
-put vault contents, pairing keys or API keys in an issue.
+Follow the [security policy](SECURITY.md). Never post credentials or raw helper output in an issue.
 
 ## License
 

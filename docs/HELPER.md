@@ -9,10 +9,20 @@ Setup is in the [plugin README](../kpxc-courier/README.md#setup). This page cove
 
 ## Native commands and direct helper calls (development build)
 
-`hermes kpxc` uses the active profile's configured interpreter and home. It exposes `status`,
-`associate [--replace]`, `consent`, `unpair` (helper `remove`), `map list`, `map remove NAME`
-and `map add NAME UUID [--group GROUP] [--entries-have-urls] [--no-consent]`. It never exposes
-`read`. Changes require a terminal on stdin **in the parent**; this discourages accidental commands,
+`hermes kpxc` uses the active profile's configured interpreter and home. The direct helper takes
+`--home` instead. Do not mix up the two forms:
+
+| After `hermes kpxc` | Direct helper action (also pass `--home`) |
+|---|---|
+| `associate [--replace]`, `consent`, `status` | Same action and options |
+| `map add NAME UUID` | `map-add --name NAME --uuid UUID` |
+| `map list` | `map-list` |
+| `map remove NAME` | `map-remove --name NAME` |
+| `unpair` | `remove` |
+| No equivalent | `read` writes credentials to stdout. Never use it to check status. |
+
+Both add forms accept `--group GROUP`, `--entries-have-urls` and `--no-consent`.
+Changes via Hermes require a terminal on stdin **in the parent**; this discourages accidental commands,
 not a guarantee of human consent. Direct helper calls do not have this check. The CLI allows 130 s
 for pairing, consent and normal adds; otherwise it allows the source timeout plus 2 s.
 
@@ -25,7 +35,7 @@ unidentified platforms. Missing or invalid receipts are ignored; the record may 
 
 ## Running it
 
-```sh
+```text
 <venv>/bin/python -I -B <plugin dir>/helper <action> --home <profile home>
 ```
 
@@ -36,7 +46,9 @@ unidentified platforms. Missing or invalid receipts are ignored; the record may 
 - `--home` is always explicit. Each profile has its own `env.json` and pairing in its own home; a
   pairing copied from another home is refused.
 
-The examples below use the shell function from the README:
+For the default home and the venv in the [setup guide](../kpxc-courier/README.md#setup), define this
+shell function in a private terminal. For a named profile adjust the plugin path and every `--home`
+argument to match that profile. This is a shortcut for the direct helper, not `hermes kpxc`.
 
 ```sh
 kpxc() { ~/.local/share/kpxc-courier-venv/bin/python -I -B ~/.hermes/plugins/kpxc-courier/helper "$@"; }
@@ -54,7 +66,8 @@ kpxc() { ~/.local/share/kpxc-courier-venv/bin/python -I -B ~/.hermes/plugins/kpx
 | `read` | Prints `NAME="value"` lines, all or none. This is what the plugin runs | No, if access was remembered |
 | `remove` | Deletes the local pairing file | No |
 
-Only fixed diagnostics go to stderr: a category text, never a value, a path or KeePassXC's own error text.
+The helper uses fixed diagnostics rather than forwarding KeePassXC's own error text. Keep terminal
+output private: status warnings and mapping commands can include names and UUIDs.
 
 ## The mapping file
 
@@ -86,19 +99,20 @@ Entries are selected by UUID, never by URL or title; see [UUID selection](UUID_S
 
 ## Guided mapping (development build only)
 
-These are actions of the standalone helper, not built-in Hermes commands. Pair the profile first.
+These examples call the helper directly. Pair the profile first.
 You can then create the map without manually looking up the group UUID. Use the entry UUID from
 KeePassXC's Properties, never its password. Use a private terminal: names, the group and UUIDs
 can appear in arguments, shell history and `map-list` output.
 
-```sh
-kpxc map-add --home ~/.hermes --group Hermes --name EXAMPLE_API_KEY --uuid '<entry UUID>'
-kpxc map-list --home ~/.hermes
-```
-
 **KeePassXC 2.8.0:** give every mapped entry a URL first, then include `--entries-have-urls`
 on **each** `map-add`. The previous declaration cannot cover a new entry. The helper does not
 check the URL by reading the entry: that lookup itself could crash this version.
+
+```sh
+kpxc map-add --home ~/.hermes --group Dedicated --name EXAMPLE_API_KEY \
+  --uuid '<entry UUID>' --entries-have-urls
+kpxc map-list --home ~/.hermes
+```
 
 - The first add resolves exactly one group by name. Later additions reuse it. Entry UUIDs may
   be 32 hex digits or in standard dashed form. Names and UUIDs must each be unique.
@@ -124,7 +138,9 @@ the remaining map before running `consent`. Do not edit the files concurrently.
 
 ## Entry approvals
 
-New pairings require `consent` before the first automatic read. Run the helper's `status` action
+New pairings require approval before the first automatic read. A normal `map-add` includes that
+approval. For a pre-existing, manually edited or deferred map, review `map-list`, then run
+`kpxc consent --home ~/.hermes` or `hermes kpxc consent`. Run the helper's `status` action
 to see which mapped names still need consent. It checks the pairing and group, not entry values.
 `read` checks the local approval record before opening the socket. An unapproved UUID or an unsafe
 record blocks **all** entries. An explicit `consent` replaces the record only after every mapped
@@ -157,9 +173,9 @@ kpxc associate --replace --home ~/.hermes
 
 - The current pairing is checked first. If another database is active, the command stops before
   KeePassXC shows a dialog.
-- Approve the new request and give it a name. The new pairing must belong to the same database and
-  pass KeePassXC's own check. Only then does it replace the old one, atomically. If you deny the
-  dialog, it times out or any check fails, the old pairing stays in place and keeps working.
+- Approve the new request and give it a **new name** to preserve the old key until you verify the
+  replacement. The helper replaces its local file atomically only after verifying the new pairing
+  against the same database. A local failure cannot undo changes already made in KeePassXC.
 - With a **new name**, the old key still works in KeePassXC until you remove it under Database
   Settings > Browser Integration. With the **same name**, KeePassXC overwrote the old key and there
   is nothing to remove.
@@ -167,20 +183,23 @@ kpxc associate --replace --home ~/.hermes
   sits in that other database; remove it there.
 - A crash between KeePassXC saving the key and the local file swap leaves the old file. With a new
   name it still works; with the same name KeePassXC already overwrote it and you must pair again.
-- Remembered entry access is stored by KeePassXC, not in the pairing key, so no new **Allow** is needed.
+- KeePassXC stores remembered access separately from the pairing key. If prompted again, verify
+  the entries before granting access.
 
 ## Behaviour and limits
 
 - **When reads happen.** Hermes can run the helper at plugin discovery and again when it refreshes
   a profile's secret sources, for example on a cron job or a multiplexed desktop `/reload`. Locking
   KeePassXC blocks fresh reads, not values already loaded into a running process.
-- **All or nothing.** If any mapped entry fails a check (locked GUI, revoked pairing, wrong or
-  duplicate group, extra entry, invalid reply, timeout), nothing is printed and Hermes applies no
-  value. Hermes keeps running.
+- **All or nothing at the helper.** If any mapped entry fails a check, the helper delivers no
+  values. Hermes can continue running. Previously loaded values and other sources are separate.
+  A successful delivery does not mean Hermes applied every name; check that process's load report.
 - **Receipts.** A failed `read` writes `<profile home>/keepassxc/read-failure.json` (mode `0600`) with
   only a category, an exit code and a time. The next successful `read` removes it before printing
-  any value, then writes `read-success.json` with a count and a time. `status` prints both. A receipt
-  that is unsafe (wrong owner or mode, a symlink, unexpected content) is never echoed.
+  any value, then attempts to write `read-success.json` with a count and a time. The receipts are
+  best effort. A successful `status` shows available records; unsafe contents are never echoed.
+  [Local approvals](#entry-approvals) are separate: `approved.json` and `approval-required` control
+  whether a new UUID blocks the automatic read. Success receipts grant no permissions.
 - **Python 3.14 only.** On any other minor version the helper exits before a read, so a venv pointed
   at a newer interpreter fails with a clear message instead of doing something untested. A venv whose
   interpreter was **removed** cannot start at all, for example after your distribution moves past
@@ -193,8 +212,9 @@ kpxc associate --replace --home ~/.hermes
   refuses such values instead of letting them be silently changed.
 - **Time.** A warm read takes about 50 ms; allow up to about a second for a cold start.
 - **Existing values win.** A name that is already set in the profile's `.env` or in the environment
-  keeps that value unless `override_existing: true` is set for the secret source. `status` warns
-  about each such name.
+  normally keeps that value. `override_existing: true` does not bypass Hermes' protected-name rules.
+  `status` checks the profile's `.env` and the helper's own environment, which is restricted when
+  launched by Hermes. It cannot detect every conflict in the parent or a different process.
 - **Not a vault ACL.** The group and UUID checks narrow what the helper accepts. They do not bind
   anyone else who holds this profile's pairing key. KeePassXC remembers entry access per entry and
   website host, not per pairing, so a process with the key can ask KeePassXC for any host and receive
@@ -213,8 +233,8 @@ kpxc associate --replace --home ~/.hermes
 
 KeePassXC 2.8.0 crashes when a lookup by UUID matches an entry that has no URL and no additional
 URLs ([KeePassXC issue 13865](https://github.com/keepassxreboot/keepassxc/issues/13865)). Every
-Hermes start runs `read`, so one such entry takes the unlocked KeePassXC window down at each start.
-A fix is planned for KeePassXC 2.8.1.
+lookup of such an entry can close the unlocked window. This can happen during discovery, before
+a management command runs. Disable the source before investigating; save your database changes.
 
 The helper reads the KeePassXC version from the authenticated reply. On 2.8.0, `read`, `consent`
 and `status` refuse with the category `keepassxc_bug` before any entry lookup, until you state
@@ -222,7 +242,9 @@ that the entries are safe:
 
 1. In KeePassXC, give every mapped entry a URL. Any value works; `https://kpxc-courier.invalid/`
    can never match a real page.
-2. Add `"entries_have_urls": true` to `env.json`.
+2. On each guided add, pass `--entries-have-urls`. For an existing manual or deferred map without
+   the declaration, set `"entries_have_urls": true` in `env.json` only after verifying all URLs.
+   Preserve the file's ownership and mode `0600`.
 
 The key is your statement, not a check: the protocol cannot tell the helper whether an entry has a
 URL without the lookup that crashes. An entry mapped later without a URL brings the crash back.
@@ -290,14 +312,20 @@ or unknown parsers. For the legacy parser it runs two extracted functions on syn
 This is a shape guard for your own installed tree, not a sandbox. A failure of `command_parser`
 does not mean a failure of the plugin.
 
-## Remove
+## Pause or remove
 
-```sh
-kpxc remove --home ~/.hermes
-hermes plugins remove kpxc-courier
-rm -r ~/.local/share/kpxc-courier-venv
-```
+**To pause**, run `hermes config set secrets.kpxc_courier.enabled false` for the intended profile.
+If you use the separate command transport instead, disable only that KeePassXC command source.
+Restart the affected processes when safe. Pausing preserves the map and pairing; it does not
+erase values already delivered. To resume, check the map, approvals and database first.
 
-Then remove the key in KeePassXC (Database Settings > Browser Integration), delete the
-`secrets.kpxc_courier` block from `config.yaml`, and delete `~/.hermes/keepassxc/` if you no longer
-need the mapping.
+**To remove permanently**, pause first. Verify the profile and pairing name before each step:
+
+1. While the plugin and venv are available, run `hermes kpxc unpair` (direct helper:
+   `kpxc remove --home ~/.hermes` for the default home). This deletes the local pairing only.
+2. In KeePassXC, revoke the corresponding key under **Database Settings → Browser Integration**.
+   Leave unrelated browser keys alone. Removing a pairing does not rotate the API keys themselves.
+3. Use `hermes plugins remove kpxc-courier`. On Hermes versions that support `config unset`,
+   `hermes config unset secrets.kpxc_courier` removes the disabled source's configuration.
+4. Review the remaining private mapping and receipt files. Retire the helper venv only if no
+   other profile depends on it. Do not copy a pairing file to another home.
