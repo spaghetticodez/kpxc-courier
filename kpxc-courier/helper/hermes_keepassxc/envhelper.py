@@ -17,7 +17,8 @@ inherited PYTHONPATH) and ``-B`` (no bytecode written into the plugin directory)
 and inner quotes survive. Stock ``secrets.command`` may reinterpret quotes and escapes instead.
 Values that the format cannot carry or Hermes would strip (non-ASCII in ``*_KEY``) are refused. Only fixed
 diagnostics go to stderr; Hermes discards it anyway, so ``read --notify`` can also raise a
-bounded, fixed-text desktop notification when the read fails.
+bounded, fixed-text desktop notification when the read fails. The same category is offered at
+most once every 15 minutes, counting from the last attempt that was allowed to notify.
 """
 import argparse
 import fcntl
@@ -58,19 +59,41 @@ CONSENT_BUDGET = 120  # seconds for the operator's per-entry Allow click, same a
 NOTIFY_SEND = ("/usr/bin/notify-send", "/bin/notify-send")
 NOTIFY_TIMEOUT = 1
 NOTIFY_TITLE = "Hermes: KeePassXC keys not loaded"
+QUIET_SECONDS = 900
+NOTICE_NAME = "notice-times.json"
+MAX_NOTICE = 2048
+# Category sentences only. No values, names, paths, exception text, or a claim that Hermes
+# already started or that a restart will load keys.
+NOTIFY_TEXT = {
+    "association": "KeePassXC association is not usable.",
+    "busy": "KeePassXC helper is busy.",
+    "config": "KeePassXC helper configuration is invalid.",
+    "conflict": "Another KeePassXC integration conflicts with this helper.",
+    "dependency": "KeePassXC helper dependency is missing.",
+    "internal": "KeePassXC helper failed internally.",
+    "keepassxc_bug": "KeePassXC could not read an entry safely.",
+    "locked": "KeePassXC is locked or unavailable.",
+    "platform": "This KeePassXC helper supports Linux only.",
+    "protocol": "KeePassXC returned an invalid response.",
+    "scope": "KeePassXC entry scope could not be verified.",
+    "state": "KeePassXC helper state is unsafe.",
+    "timeout": "KeePassXC operation timed out.",
+    "unapproved": "Mapped KeePassXC entries are not approved.",
+    "unavailable": "KeePassXC GUI socket is unavailable.",
+}
 # Only 3.14 has been executed. A later minor must fail here, not start Hermes with no keys.
 SUPPORTED_PYTHON = (3, 14)
 
 
-def notify(text):
-    """Best-effort desktop notice after a failed ``read --notify``: fixed text only, bounded time,
-    and never able to change the read's exit code or output."""
+def notify(category):
+    """Best-effort desktop notice after a failed ``read --notify``: fixed category text, bounded
+    time, and never able to change the read's exit code or output."""
     executable = next((path for path in NOTIFY_SEND if os.access(path, os.X_OK)), None)
     if executable is None:
         return
-    body = f"{text} Hermes started without these keys; fix it, then restart Hermes."
+    text = NOTIFY_TEXT.get(category, NOTIFY_TEXT["internal"])
     try:
-        subprocess.run([executable, "--app-name=Hermes", NOTIFY_TITLE, body], stdin=subprocess.DEVNULL,
+        subprocess.run([executable, "--app-name=Hermes", NOTIFY_TITLE, text], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=NOTIFY_TIMEOUT,
                        check=False)
     except (OSError, subprocess.SubprocessError):
@@ -85,6 +108,16 @@ def _valid_time(value):
     except ValueError:
         return False
     return True
+
+
+def validate_notice_times(body):
+    """Category to UTC-second timestamp only. Any other shape is unsafe and must not be used."""
+    if not isinstance(body, dict):
+        raise KeePassError("state")
+    for key, value in body.items():
+        if key not in RECEIPT_CATEGORIES or not _valid_time(value):
+            raise KeePassError("state")
+    return body
 
 
 def validate_receipt(body):
@@ -119,6 +152,14 @@ def validate_approved(body):
 
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _quiet_active(recorded):
+    """True only while a past allowed attempt is still inside the window. A future stamp is not."""
+    if not _valid_time(recorded):
+        return False
+    elapsed = (datetime.fromisoformat(_now()) - datetime.fromisoformat(recorded)).total_seconds()
+    return 0 <= elapsed < QUIET_SECONDS
 
 
 def _read_receipt(home, name, validate, limit=MAX_RECEIPT):
@@ -410,6 +451,38 @@ def _lock(fd, mode):
         fcntl.flock(fd, mode | fcntl.LOCK_NB)
     except BlockingIOError:
         raise KeePassError("busy") from None
+
+
+def _claim_failure_notice(home, category):
+    """Record one allowed notice attempt, or refuse while its quiet window is open.
+
+    The directory lock covers the check and the write together. It is dropped before this
+    returns, so the desktop call is not made while the profile is locked.
+    """
+    if category not in RECEIPT_CATEGORIES:
+        category = "internal"
+    with state.directory(home) as fd:
+        _lock(fd, fcntl.LOCK_EX)
+        existing = _read_receipt(home, NOTICE_NAME, validate_notice_times, MAX_NOTICE)
+        times = {} if existing is None else dict(existing)
+        if _quiet_active(times.get(category)):
+            return False
+        times[category] = _now()
+        raw = json.dumps(times, separators=(",", ":"), sort_keys=True).encode()
+        if len(raw) > MAX_NOTICE:
+            raise KeePassError("state")
+        _write_private(home, NOTICE_NAME, raw)
+    return True
+
+
+def notify_read_failure(home, category):
+    """Notify a read failure unless this profile's category is quiet or the record is unsafe."""
+    try:
+        allowed = _claim_failure_notice(home, category)
+    except KeePassError:
+        return
+    if allowed:
+        notify(category)
 
 
 def command_read(home):
@@ -771,8 +844,8 @@ def main(argv=None):
             write_failure_receipt(home, category, code)
         except KeePassError:
             pass  # the read's own exit code stays authoritative
-    if args.notify and args.action == "read":
-        notify(message)
+    if args.notify and args.action == "read" and home is not None:
+        notify_read_failure(home, category)
     return code
 
 
