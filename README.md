@@ -16,7 +16,8 @@ fallback. Your desktop keyring stays as it is.
 
 Linux only. Requires Hermes 0.23.2 or newer and a Python 3.14 helper environment. **KeePassXC
 2.8.0 needs a URL on every mapped entry** [to avoid a crash](docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url).
-The earlier GUI tests do not qualify the development build. See [what was tested](docs/VERIFICATION.md).
+The 0.4.0 candidate was tested with KeePassXC 2.8.0 in disposable databases. See
+[the GUI results and remaining checks](docs/VERIFICATION.md#040-local-candidate-real-keepassxc-window).
 
 ## What is in this repository
 

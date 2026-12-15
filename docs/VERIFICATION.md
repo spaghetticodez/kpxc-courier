@@ -32,9 +32,31 @@ On 0.23.2, 1.0.0, 1.0.4 and the `main` snapshot, `hermes kpxc status` returned 0
 and 2 with the expected diagnostic while locked. Fresh-process probes checked application, exact
 redaction and that no values were applied when locked.
 
-**Still unverified for this candidate:** real GUI consent, remembered access across a restart,
-fresh package-manager installation, live upgrade and actual desktop notice delivery. The earlier
-0.3.0 GUI results do not carry over. No deliberate GUI crash test was repeated.
+## 0.4.0 local candidate: real KeePassXC window
+
+On 2026-12-15 an operator tested `1bb8bd5` in two isolated KeePassXC 2.8.0 sessions on Wayland.
+Each used a fresh disposable database with two synthetic entries, both with URLs. The operator
+unlocked the database manually and approved the pairing and entry requests in KeePassXC.
+
+**First run — incomplete at the restart step** (`GUI-040-gui-_coze9bm.json`). Group discovery,
+the 2.8.0 URL guard and first mapping passed. The operator reported no second prompt on repeated
+consent. Adding the second entry with deferred consent blocked both values with `unapproved`;
+the operator confirmed no access dialog appeared. After approval, both values were delivered.
+
+On Hermes 0.23.2, 1.0.0, 1.0.4 and `a685d45d48bd`, fresh processes applied and redacted both
+values while unlocked and applied neither while locked. `hermes kpxc status` returned 0 and 2
+respectively, with the expected lock diagnostic. Both values were delivered after manual unlock.
+The harness then timed out waiting for the restart step and removed its temporary files.
+
+**Focused restart run — passed** (`RESTART-040-gui-cgfs4_nb.json`). After a new pairing and
+approval of both entries, the operator saved the database. The helper delivered both expected
+values before restart and again after the operator unlocked the database in a new KeePassXC
+process. The operator confirmed no new entry-access dialog appeared. This run tested the helper,
+not the Hermes matrix again. It exited successfully and removed its temporary files. Its separate
+preflight records are `RESTART-040-smoke-p8bq8fj7.json` and `RESTART-040-pretest-8xltyu_e.json`.
+
+**Still unverified for this candidate:** fresh package-manager installation, live upgrade and
+actual plugin notification delivery. No deliberate GUI crash test was repeated.
 
 ## 0.4.0 development: setup walkthrough (not released)
 
@@ -127,8 +149,7 @@ tests passed on both 0.23.2 and 1.0.3 (107 each); the 40 approval tests also pas
 
 These tests used disposable profiles and synthetic data. They check the pre-socket refusal,
 legacy migration, pairing changes, interrupted writes and contention. They do **not** establish
-human consent or remembered permissions. The real-window results below apply to earlier code;
-the approval changes have not been tested with a real KeePassXC window.
+human consent or remembered permissions. See the [later candidate GUI tests](#040-local-candidate-real-keepassxc-window).
 
 ## Automated tests (version 0.3.0)
 
