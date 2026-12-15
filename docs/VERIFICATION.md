@@ -3,7 +3,7 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
-## 0.4.0 local candidate: automated qualification (not released)
+## 0.4.0 preview: automated qualification
 
 On 2026-12-15, the candidate at `1bb8bd5` ran from a Git archive in isolated Linux sandboxes
 on Python 3.14.10. Each row used a fresh home and a single pytest process, without networking,
@@ -32,7 +32,7 @@ On 0.23.2, 1.0.0, 1.0.4 and the `main` snapshot, `hermes kpxc status` returned 0
 and 2 with the expected diagnostic while locked. Fresh-process probes checked application, exact
 redaction and that no values were applied when locked.
 
-## 0.4.0 local candidate: real KeePassXC window
+## 0.4.0 preview: real KeePassXC window
 
 On 2026-12-15 an operator tested `1bb8bd5` in two isolated KeePassXC 2.8.0 sessions on Wayland.
 Each used a fresh disposable database with two synthetic entries, both with URLs. The operator
@@ -55,10 +55,32 @@ process. The operator confirmed no new entry-access dialog appeared. This run te
 not the Hermes matrix again. It exited successfully and removed its temporary files. Its separate
 preflight records are `RESTART-040-smoke-p8bq8fj7.json` and `RESTART-040-pretest-8xltyu_e.json`.
 
-**Still unverified for this candidate:** fresh package-manager installation, live upgrade and
-actual plugin notification delivery. No deliberate GUI crash test was repeated.
+## 0.4.0 preview: desktop notification
 
-## 0.4.0 development: setup walkthrough (not released)
+On 2026-12-16 the operator confirmed seeing **Hermes: KeePassXC keys not loaded** on an active
+Linux desktop. The staged `1bb8bd5` plugin ran in fresh Hermes `a685d45d48bd` processes with a
+disposable profile and a synthetic locked KeePassXC socket. No personal database was involved.
+
+The default setting was silent. After opt-in, the desktop service accepted one notification;
+an immediate repeat produced no second request. The filtered D-Bus proxy also recorded one
+unclassified error reply, separate from the successful `Notify` return. The operator's visual
+confirmation followed the automated checks (`NOTICE040-smoke-lnp8q95o.json` and
+`NOTICE040-desktop-oo04dtg9.json`).
+
+## 0.4.0 preview: upgrade and rollback rehearsal
+
+On 2026-12-15, fresh Hermes processes at `a685d45d48bd` loaded staged copies of 0.3.0 (`7665eff`),
+then 0.4.0 (`1bb8bd5`), then the restored 0.3.0. The test used one disposable profile, two synthetic
+mappings and an encrypted socket fixture. The source was paused before each switch. A locked read
+created no approvals. After explicit consent against the fixture, the upgraded plugin passed native
+status, delivery and redaction checks. Both values loaded and were redacted again after rollback,
+without a new pairing (`DRILL-030-040-6lqx83v3.json`). The rehearsal checked for an unchanged map
+before reverting; 0.3.0 itself does not enforce the approval gate.
+
+**Still unverified for 0.4.0:** early-boot notifications, fresh package-manager installation and a
+live upgrade. No deliberate GUI crash test was repeated.
+
+## 0.4.0 setup walkthrough (earlier checkpoint)
 
 On 2026-12-15 the runtime from `6faa603` was tested offline on Hermes 0.23.2, 1.0.4 and
 `ecfc138218e`. The plugin was **already staged and selected** in each disposable profile. The
@@ -79,9 +101,9 @@ local Git repository stopped before plugin publication. Even with managed Python
 the Hermes package manager needed its own uncached dependencies and the sandbox had no network.
 This is not a test of installation from the public repository or catalog. The walkthrough does not
 verify a real KeePassXC dialog, remembered permissions, notification delivery or a live upgrade.
-The real-window results below apply to 0.3.0 only.
+For separate real-window results, see [0.4.0](#040-preview-real-keepassxc-window) above.
 
-## In development: optional desktop notices (not released)
+## Optional desktop notices (earlier checkpoint)
 
 On 2026-12-15 the full isolated Python 3.14 suite on Hermes `ecfc138218e` passed 575 tests, with
 three known expected failures in the separate stock `secrets.command` parser. Offline validation
@@ -95,7 +117,7 @@ boundary, private state, lock contention, unsafe runtime directories, and a miss
 hung notifier. A separate minimal-environment `notify-send` probe was seen on an active desktop
 on 2026-12-13. That probe did not exercise the plugin, real database access or early boot.
 
-## In development: native commands (earlier checkpoint)
+## Native commands (earlier checkpoint)
 
 Isolated Python 3.14 runs on 2026-12-13, using disposable profiles and synthetic entries:
 
@@ -122,7 +144,7 @@ with the correct local receipt or no response for remote or missing platform con
 no additional helper calls during slash dispatch. This is not a real desktop, chat transport or
 KeePassXC consent test.
 
-## In development: guided mapping (earlier checkpoint)
+## Guided mapping (earlier checkpoint)
 
 Full offline runs on 2026-12-13 with Python 3.14 and disposable profiles:
 
@@ -139,7 +161,7 @@ launcher, consent failures, the 2.8.0 URL check, concurrent edits, nonblocking l
 renames, interruption between writes and a directory sync failure after the map switch.
 They use synthetic entries and injected failures, not a power-loss test or real-window approval.
 
-## In development: local entry approvals (earlier checkpoint)
+## Local entry approvals (earlier checkpoint)
 
 On 2026-12-13 the isolated suite on Hermes `05862f9e402` passed 347 tests with three expected
 failures in **stock `secrets.command`**, not the plugin. That parser drops or changes some helper
@@ -149,7 +171,7 @@ tests passed on both 0.23.2 and 1.0.3 (107 each); the 40 approval tests also pas
 
 These tests used disposable profiles and synthetic data. They check the pre-socket refusal,
 legacy migration, pairing changes, interrupted writes and contention. They do **not** establish
-human consent or remembered permissions. See the [later candidate GUI tests](#040-local-candidate-real-keepassxc-window).
+human consent or remembered permissions. See the [0.4.0 GUI tests](#040-preview-real-keepassxc-window).
 
 ## Automated tests (version 0.3.0)
 
@@ -207,7 +229,7 @@ profile home, with the helper talking to that real window:
 - with the database locked, nothing was applied and Hermes printed the `locked` failure with the exact
   helper command as the hint.
 
-Since that day the author's own Hermes gateway runs 0.3.0 against a real vault. The plugin was installed
+The author's Hermes gateway also ran 0.3.0 against a real vault. The plugin was installed
 there with `hermes plugins install` from a local clone at the pinned commit; the installed files matched
 the commit byte for byte.
 

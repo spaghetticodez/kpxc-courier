@@ -7,23 +7,30 @@ You don't need a plaintext copy in `.env`. Not affiliated with or endorsed by th
 It never asks for your master password, never unlocks or exports the database, and has no plaintext
 fallback. Your desktop keyring stays as it is.
 
-## Choose your version
+## 0.4.0 preview
 
-| Version | Where to start |
-|---|---|
-| 0.3.0 — released preview | [Setup for the catalog pin](https://github.com/spaghetticodez/kpxc-courier/blob/7665eff992a18b38c21db8c59905bd9e9e1d532f/kpxc-courier/README.md#setup). Uses the direct helper and a manual mapping. |
-| 0.4.0 — unreleased | [Development setup](kpxc-courier/README.md#setup) and [upgrade precautions](kpxc-courier/README.md#upgrading-from-03x). Adds guided mapping, local approvals, local `/kpxc` and optional desktop notices. |
+**[Set up 0.4.0](kpxc-courier/README.md#setup)** · **[Upgrade from 0.3.x](kpxc-courier/README.md#upgrading-from-03x)** · [What was tested](docs/VERIFICATION.md)
 
-Linux only. Requires Hermes 0.23.2 or newer and a Python 3.14 helper environment. **KeePassXC
-2.8.0 needs a URL on every mapped entry** [to avoid a crash](docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url).
-The 0.4.0 candidate was tested with KeePassXC 2.8.0 in disposable databases. See
-[the GUI results and remaining checks](docs/VERIFICATION.md#040-local-candidate-real-keepassxc-window).
+- `hermes kpxc` pairs a profile, manages mappings and checks the connection. A normal `map add`
+  verifies all proposed entries before saving. One pending entry blocks all automatic KeePassXC
+  reads for that profile until you approve it or remove it from an otherwise approved map.
+- `/kpxc` shows the last recorded result in a local session without contacting the vault.
+- Optional desktop notices report failed reads. They are off by default.
+
+**Check your installed version.** The Hermes catalog pins a specific commit, which can differ from
+`main`. If you have 0.3.0, use the [0.3.0 setup guide](https://github.com/spaghetticodez/kpxc-courier/blob/7665eff992a18b38c21db8c59905bd9e9e1d532f/kpxc-courier/README.md#setup).
+That version uses the direct helper, not `hermes kpxc`.
+
+Linux only. Requires Hermes 0.23.2 or newer and Python 3.14 for the helper. **On KeePassXC 2.8.0,
+give every mapped entry a URL** [to avoid a crash](docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url).
+Tests used disposable profiles and databases. A fresh 0.4.0 package-manager install and a live
+upgrade have not been verified.
 
 ## What is in this repository
 
 | Path | What it is |
 |---|---|
-| `kpxc-courier/` | The standard-library plugin: one secret source, plus `hermes kpxc` and local `/kpxc` in development |
+| `kpxc-courier/` | The standard-library plugin: one secret source, `hermes kpxc` and local `/kpxc` |
 | `kpxc-courier/helper/` | The helper that talks to KeePassXC. It runs in its own Python, never inside Hermes |
 | `kpxc-courier/helper/requirements.txt` | Hash-locked PyNaCl, cffi and pycparser for the helper's venv |
 | `docs/` | [Helper guide](docs/HELPER.md), [UUID selection](docs/UUID_SELECTION.md), [what was tested](docs/VERIFICATION.md) |

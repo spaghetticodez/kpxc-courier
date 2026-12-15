@@ -4,7 +4,7 @@
 
 For automatic reads, the helper derives `keepassxc://by-uuid/<uuid>` from every configured entry UUID
 before opening the socket and sends that as the lookup URL. Stored UUIDs must be exactly 32 lowercase
-hex characters. The development `hermes kpxc map add` command also accepts uppercase hex and standard
+hex characters. The `hermes kpxc map add` command also accepts uppercase hex and standard
 dashed UUIDs, converting them to the stored form. The first add looks up the group by name.
 The entry's own URL field is not used for matching, so there is no need to add a synthetic alias URL
 to the database. (KeePassXC 2.8.0 still needs *some* URL on the entry because of a crash bug; see the
@@ -38,7 +38,7 @@ does not repair its UUIDs or rewrite `env.json`. The helper never edits database
 
 ## Checks on every read
 
-- The helper validates the whole mapping before contacting KeePassXC. In the development build
+- The helper validates the whole mapping before contacting KeePassXC. In 0.4.0
   it also checks [local entry approvals](HELPER.md#entry-approvals) before an automatic read.
 - The stored database hash and the pairing identity must match on every authenticated reply.
 - The group tree is bounded, and exactly one group may carry the configured name and UUID.

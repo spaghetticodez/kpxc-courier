@@ -7,7 +7,7 @@ Hermes receives only the final values.
 
 Setup is in the [plugin README](../kpxc-courier/README.md#setup). This page covers the rest.
 
-## Native commands and direct helper calls (development build)
+## Native commands and direct helper calls (0.4.0)
 
 `hermes kpxc` uses the active profile's configured interpreter and home. The direct helper takes
 `--home` instead. Do not mix up the two forms:
@@ -97,7 +97,7 @@ you, a regular file and not a symlink.
 
 Entries are selected by UUID, never by URL or title; see [UUID selection](UUID_SELECTION.md).
 
-## Guided mapping (development build only)
+## Guided mapping
 
 These examples call the helper directly. Pair the profile first.
 You can then create the map without manually looking up the group UUID. Use the entry UUID from
@@ -270,9 +270,9 @@ secrets:
 ```
 
 Hermes logs only an exit code in this mode. `--notify` requests the same desktop notices as the
-development plugin's `secrets.kpxc_courier.notify: true`. Use one mode per profile, not both.
+0.4.0 plugin's `secrets.kpxc_courier.notify: true`. Use one mode per profile, not both.
 
-### Notification limits (development build)
+### Notification limits
 
 Only failed helper reads with `--notify` can send a notice. A profile refresh or plugin discovery
 can trigger such a read. No notice is possible if the helper cannot start or is killed first.

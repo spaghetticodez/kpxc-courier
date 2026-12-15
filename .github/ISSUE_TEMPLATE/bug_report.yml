@@ -47,14 +47,14 @@ body:
       label: Status summary (redacted)
       description: |
         Summarize the last helper result, such as a failure category or number of entries.
-        In the development build, local `/kpxc` reads receipts without a new vault lookup.
+        In 0.4.0, local `/kpxc` reads receipts without a new vault lookup.
         Do not run a fresh read for this report.
       render: text
   - type: input
     id: plugin
     attributes:
       label: kpxc-courier version or commit
-      placeholder: "0.3.0"
+      placeholder: "0.4.0"
     validations:
       required: true
   - type: input

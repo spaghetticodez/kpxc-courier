@@ -9,9 +9,10 @@ You don't need a plaintext copy in `.env`. A separate helper talks to KeePassXC.
 It never asks for your master password, never unlocks or exports the database, and has no plaintext
 fallback.
 
-> **0.4.0 development guide, not a release.** For the 0.3.0 catalog plugin use the
+> **0.4.0 preview.** Already paired? [Upgrade from 0.3.x](#upgrading-from-03x) instead of pairing again.
+> If your installed version is 0.3.0, use the
 > [pinned setup guide](https://github.com/spaghetticodez/kpxc-courier/blob/7665eff992a18b38c21db8c59905bd9e9e1d532f/kpxc-courier/README.md#setup).
-> That version has no `hermes kpxc` command. Already paired? See [Upgrading](#upgrading-from-03x) first.
+> That version has no `hermes kpxc` command.
 
 ## How it works
 
@@ -28,27 +29,29 @@ as the plugin. It runs in a separate Python environment with PyNaCl and its depe
 
 - Linux
 - KeePassXC with Browser Integration enabled. **On 2.8.0 a lookup without a URL can crash the GUI.**
-  Give every mapped entry a URL before you start. Earlier GUI results apply to older code.
+  Give every mapped entry a URL before you start.
 - Hermes `>=0.23.2`
 - Python 3.14 for the helper's venv
 
 ## Setup
 
-Use a private interactive terminal and a disposable profile and database for development. The examples
+Use a private interactive terminal. Try a disposable profile and database first. The examples
 assume the default home `~/.hermes` in that environment. For a named profile use `hermes -p <profile>`
 instead of `hermes` throughout and change both the plugin path and any `--home` to match. Profiles have
 separate pairings, mappings and approvals. Never put a password or API key on the command line.
 
-1. **Install the reviewed development revision**, not the catalog pin. For a local Git checkout,
-   replace both placeholders with the absolute repository path and its reviewed full commit ID.
-   Only committed files are installed. If you already have this revision enabled, skip this step.
+1. **Install the plugin.** If the Hermes catalog lists 0.4.0, run `hermes plugins install kpxc-courier --enable`.
+   If it still lists 0.3.0, wait for the catalog update or install directly from GitHub instead.
+   For a direct install, review the commit, check that `kpxc-courier/plugin.yaml` says `0.4.0`,
+   and replace the placeholder with that commit's full 40-character SHA. Use only one method.
 
    ```sh
-   hermes plugins install 'file:///path/to/repository#kpxc-courier' --ref '<full-commit-id>' --enable
+   hermes plugins install 'spaghetticodez/kpxc-courier#kpxc-courier' --ref '<full-commit-id>' --enable
    ```
 
-   Hermes may warn about a local, non-catalog source. Check the source before proceeding. Its package
-   manager may need network access for its own Python, `uv` and dependencies even for a local clone.
+   Check the source and revision before accepting any prompts. A Git pin is not a catalog review.
+   Hermes may need network access for Python, `uv` and its own dependencies. A fresh package-manager
+   install of 0.4.0 is [not verified](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/VERIFICATION.md).
    Enabling the **plugin** makes the commands available; leave the **secret source** off until step 6.
 
 2. **Create a fresh Python 3.14 environment for the helper.** pip checks PyNaCl, cffi and pycparser
@@ -66,7 +69,7 @@ separate pairings, mappings and approvals. Never put a password or API key on th
 3. **Prepare the entries.** Enable Browser Integration. Create one uniquely named group (here
    `Dedicated`). Put each key in the **password** field of a separate entry. Give each a URL such
    as `https://kpxc-courier.invalid/` and save the database. Note each entry's UUID from Properties.
-   Use dummy values for development. The helper accepts nonempty printable ASCII values only.
+   Use dummy values for the first test. The helper accepts nonempty printable ASCII values only.
 
 4. **Pair with the intended unlocked database.** Approve only the expected request in KeePassXC
    within 120 seconds. Use a distinct connection name for this profile.
@@ -104,21 +107,35 @@ separate pairings, mappings and approvals. Never put a password or API key on th
 
 ## Upgrading from 0.3.x
 
-Pause the source **before** switching revisions. Keep the known-good revision, venv and private
-mapping backup for rollback. Do not copy the pairing to another home. Check all entry URLs on 2.8.0.
-With the new plugin and helper ready, keep the old pairing and review the existing map:
+**Pause before switching revisions:** `hermes config set secrets.kpxc_courier.enabled false`.
+Stop processes using this profile before the switch. Pausing does not revoke keys already loaded.
+Keep the known-good commit, helper venv and a private backup of `keepassxc/env.json` (mode `0600`).
+Do not copy the pairing to another home. Check every mapped entry's URL on KeePassXC 2.8.0.
+
+- **Catalog install:** publishing to `main` does not change the catalog pin. Check your Hermes
+  update settings first: some versions can apply a new catalog pin automatically. If you still
+  have 0.3.0, wait for the 0.4.0 catalog entry before running `hermes plugins update kpxc-courier`.
+- **Direct Git pin:** use `hermes plugins install <same-source> --force --ref <full-commit-id>`
+  with the original source and the reviewed 0.4.0 commit. A direct pin does not track `main`.
+
+Verify the installed `plugin.yaml` version before continuing. The helper requirements are unchanged
+from 0.3.0.
+
+Keep the existing pairing. While paused, run `hermes kpxc map list` and check every name and UUID.
+**Stop if you do not recognize the entire map.** Otherwise, with the intended database unlocked, run:
 
 ```sh
-hermes kpxc map list
 hermes kpxc consent
 hermes kpxc status
 ```
 
-Only approve a map you recognize. Then follow step 6. With neither approval file present, a legacy
-home can still prompt on the first automatic read. Its first successful delivery records the current
-UUIDs, so do not edit the map before establishing that baseline. Never delete approval files to
-clear a warning. If reverting, pause first and restore the reviewed mapping: 0.3.x does not enforce
-the new approval gate.
+Approve only expected prompts, select **Remember** and **Allow**, then follow setup step 6.
+With neither approval file present, a legacy home can still prompt on the first automatic read.
+Its first successful delivery records the current UUIDs, so do not edit the map before establishing
+that baseline. Never delete approval files to clear a warning.
+
+**Rolling back:** pause first. Verify the map against your backup before re-enabling 0.3.x.
+If the map changed, stop and review it: 0.3.x does not enforce the new approval gate.
 
 ## Checking and changing a profile
 
@@ -138,7 +155,7 @@ Pause before troubleshooting a bad map. Names and UUIDs can appear in terminal o
 profile before the helper opens the socket. Review the map and run `hermes kpxc consent` to approve
 the full set. Local approval tracks UUIDs, not names, and cannot prove that KeePassXC remembered access.
 
-## Desktop failure notices (development build only)
+## Desktop failure notices
 
 Notices are **off by default**. Use `hermes config set secrets.kpxc_courier.notify true` to opt in
 for this profile. Use `false` to turn them off. This does not enable the source itself.
@@ -213,7 +230,7 @@ After fixing the problem, repeat setup step 6. Do not run the helper's `read` to
 
 ## More
 
-The links below follow `main`. For unreleased features, use `docs/` at the same commit as the plugin.
+The links below follow `main`. For version-specific details, use `docs/` at the same commit as the plugin.
 
 - [Helper guide](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/HELPER.md): every
   action, key rotation, behaviour and limits, use without the plugin, removal
