@@ -285,6 +285,67 @@ def test_hints_never_echo_a_bad_path(config):
 
 def test_config_schema_names_the_venv_interpreter():
     schema = CourierSource().config_schema()
-    assert set(schema) == {"enabled", "python", "timeout_seconds", "override_existing"}
+    assert set(schema) == {"enabled", "python", "timeout_seconds", "override_existing", "notify"}
     assert "venv" in schema["python"]["description"] and "PyNaCl" in schema["python"]["description"]
     assert schema["enabled"]["default"] is False and schema["override_existing"]["default"] is False
+    assert schema["notify"]["default"] is False
+
+
+_OMIT = object()
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize(("notify", "opted_in"), [
+    (True, True),
+    (False, False),
+    (None, False),
+    pytest.param(_OMIT, False, id="missing"),
+    ("true", False),
+    ("True", False),
+    ("yes", False),
+    ("on", False),
+    ("false", False),
+    ("null", False),
+    (1, False),
+    ("1", False),
+])
+def test_notify_flag_and_grace_only_for_boolean_true(helper, home, monkeypatch, notify, opted_in):
+    calls = []
+    real = courier.run_secret_cli
+
+    def spy(argv, **kwargs):
+        calls.append((list(argv), kwargs))
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(courier, "run_secret_cli", spy)
+    helper(stdout='FIXTURE_API_KEY="fixture-value-1"\n')
+    config = cfg(helper, timeout_seconds=4)
+    if notify is not _OMIT:
+        config["notify"] = notify
+    result = CourierSource().fetch(config, home)
+    expected = ["read", "--notify", "--home", str(home)] if opted_in else ["read", "--home", str(home)]
+    (argv, options), = calls
+    assert result.ok and result.secrets == {"FIXTURE_API_KEY": "fixture-value-1"}
+    assert helper.seen()["argv"] == expected and argv[4:] == expected
+    assert options == {"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 4 + (1.25 if opted_in else 0)}
+
+
+@pytest.mark.platforms("linux")
+def test_notified_read_failure_keeps_receipt_category(helper, home, monkeypatch):
+    calls = []
+    real = courier.run_secret_cli
+
+    def spy(argv, **kwargs):
+        calls.append(kwargs)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(courier, "run_secret_cli", spy)
+    helper(receipt="locked", exit=2, stdout='LEAK_NAME="fixture-stdout-secret"\n',
+           stderr="notify-send failed: fixture-stderr-secret\n")
+    result = CourierSource().fetch(cfg(helper, notify=True, timeout_seconds=4), home)
+    assert not result.ok and not result.secrets
+    assert result.error_kind is ErrorKind.AUTH_FAILED
+    assert result.error == "KeePassXC read failed: locked."
+    assert "fixture" not in result.error and "notify" not in result.error
+    assert helper.seen()["argv"] == ["read", "--notify", "--home", str(home)]
+    assert calls == [{"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 4 + 1.25}]
