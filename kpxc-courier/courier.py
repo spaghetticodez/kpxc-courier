@@ -26,6 +26,9 @@ RECEIPT_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2
 MAX_RECEIPT = 512
 DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 30.0
+# The helper's notify-send deadline is 1s and runs only after a failed read. This grace is not part of
+# the read deadline: without it, a failure at the end of timeout_seconds becomes a courier timeout.
+NOTIFY_GRACE = 1.25
 KINDS = {"locked": ErrorKind.AUTH_FAILED, "association": ErrorKind.AUTH_FAILED, "state": ErrorKind.AUTH_FAILED,
          "unapproved": ErrorKind.AUTH_FAILED,
          "unavailable": ErrorKind.NETWORK, "timeout": ErrorKind.TIMEOUT,
@@ -187,6 +190,7 @@ class CourierSource(SecretSource):
             "timeout_seconds": {"description": f"Helper deadline, above 0 and at most {MAX_TIMEOUT:g}",
                                 "default": DEFAULT_TIMEOUT},
             "override_existing": {"description": "Resolved values overwrite .env/shell values", "default": False},
+            "notify": {"description": "Desktop notice when a read fails", "default": False},
         }
 
     def fetch(self, cfg, home_path):
@@ -202,8 +206,13 @@ class CourierSource(SecretSource):
         try:
             # -I ignores PYTHONPATH and user site, -B keeps bytecode out of the plugin directory.
             # XDG_RUNTIME_DIR locates the KeePassXC socket; older Hermes cores drop it from the child env.
-            proc = run_secret_cli([str(python), "-I", "-B", str(HELPER_DIR), "read", "--home", str(home_path)],
-                                  allow_env=("XDG_RUNTIME_DIR",), timeout=timeout_seconds(cfg))
+            command = ["read"]
+            if cfg.get("notify") is True:
+                command.append("--notify")
+            command += ["--home", str(home_path)]
+            deadline = timeout_seconds(cfg) + (NOTIFY_GRACE if cfg.get("notify") is True else 0)
+            proc = run_secret_cli([str(python), "-I", "-B", str(HELPER_DIR), *command],
+                                  allow_env=("XDG_RUNTIME_DIR",), timeout=deadline)
         except RuntimeError as exc:
             if isinstance(exc.__cause__, subprocess.TimeoutExpired):
                 return FetchResult().fail("KeePassXC helper timed out.", ErrorKind.TIMEOUT)
