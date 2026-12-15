@@ -63,6 +63,53 @@ def test_real_helper_locked_gui_is_auth_failed_with_fresh_receipt(paired):
 
 
 @pytest.mark.platforms("linux")
+def test_notification_attempts_across_helper_processes_preserve_auth_failure(paired, tmp_path, monkeypatch):
+    """Use the real plugin and helper subprocess, but never a desktop bus or real notifier."""
+    import shutil
+    from test_env_helper import fake_notifier
+
+    home, start = paired
+    server = start("locked")
+    write_config(home)
+    staged = tmp_path / "helper"
+    shutil.copytree(fixture.HELPER, staged, ignore=shutil.ignore_patterns("__pycache__"))
+    stub = fake_notifier(tmp_path, 'printf "%s\\n" "$*" >> "$0.args"\nexit 7\n')
+    (staged / "__main__.py").write_text(
+        "import sys\nfrom hermes_keepassxc import envhelper\n"
+        f"envhelper.NOTIFY_SEND = ({str(stub)!r},)\nsys.exit(envhelper.main())\n", encoding="utf-8")
+    monkeypatch.setattr(courier, "HELPER_DIR", staged)
+    source = CourierSource()
+    opted_in = {**CONFIG, "notify": True}
+    notices = tmp_path / "notify-send.args"
+    state = home / "keepassxc"
+
+    def failed(cfg, category):
+        previous = courier.receipt_identity(home)
+        result = source.fetch(cfg, home)
+        assert not result.ok and not result.secrets and result.error_kind is ErrorKind.AUTH_FAILED
+        assert category in result.error and courier.fresh_category(home, previous) == category
+
+    failed(CONFIG, "locked")
+    assert not notices.exists() and not (state / "notice-times.json").exists()
+    failed(opted_in, "locked")
+    assert notices.is_file()
+    failed(opted_in, "locked")
+    server.fault = None
+    assert source.fetch(opted_in, home).secrets == {"FIXTURE_API_KEY": SYNTHETIC}
+    before = list(server.actions)
+    write_config(home, {**ENV_CFG, "map": {"FIXTURE_API_KEY": {"uuid": "e" * 32, "field": "password"}}})
+    failed(opted_in, "unapproved")
+    assert server.actions == before
+    write_config(home)
+    server.fault = "locked"
+    failed(opted_in, "locked")
+    text = notices.read_text(encoding="utf-8")
+    assert len(text.splitlines()) == 2
+    for private in (SYNTHETIC, "FIXTURE_API_KEY", fixture.ENTRY, str(home), "env.json"):
+        assert private not in text
+
+
+@pytest.mark.platforms("linux")
 def test_an_installed_copy_of_the_plugin_directory_is_self_contained(paired, tmp_path):
     """What a catalog install receives (the subdirectory alone) can read without the rest of the repository."""
     import os

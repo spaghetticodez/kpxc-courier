@@ -3,7 +3,21 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
-## In development: native commands (not released)
+## In development: optional desktop notices (not released)
+
+On 2026-12-15 the full isolated Python 3.14 suite on Hermes `ecfc138218e` passed 575 tests, with
+three known expected failures in the separate stock `secrets.command` parser. Offline validation
+passed all 15 checks without warnings. The source, package and integration tests passed on Hermes
+1.0.4 and 0.23.2 (91 each; 10 upstream deprecation warnings on 0.23.2). The standalone notification
+selection passed 36 tests. Static plugin drift checks passed on `ecfc138218e` and 1.0.4.
+
+Tests used fake notifiers and disposable profiles. They covered strict opt-in, the notifier's
+restricted environment, repeated and alternating failures across helper processes, the 15-minute
+boundary, private state, lock contention, unsafe runtime directories, and a missing, failing or
+hung notifier. A separate minimal-environment `notify-send` probe was seen on an active desktop
+on 2026-12-13. That probe did not exercise the plugin, real database access or early boot.
+
+## In development: native commands (earlier checkpoint)
 
 Isolated Python 3.14 runs on 2026-12-13, using disposable profiles and synthetic entries:
 

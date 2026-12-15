@@ -247,9 +247,24 @@ secrets:
     helper_timeout_seconds: 5
 ```
 
-Hermes logs only an exit code in this mode, so `--notify` is useful here: when the read fails it shows
-a desktop notification through `/usr/bin/notify-send` with fixed text (the category, never a value
-or path). The notice has a 1 s limit and cannot change the result. Use one mode per profile, not both.
+Hermes logs only an exit code in this mode. `--notify` requests the same desktop notices as the
+development plugin's `secrets.kpxc_courier.notify: true`. Use one mode per profile, not both.
+
+### Notification limits (development build)
+
+Only failed helper reads with `--notify` can send a notice. A profile refresh or plugin discovery
+can trigger such a read. No notice is possible if the helper cannot start or is killed first.
+The plugin passes no additional session variables to enable this feature. The helper requires a
+private, canonical `XDG_RUNTIME_DIR` owned by the user. It passes only that variable and fixed
+`PATH` and `LANG` settings to the notifier, not the helper's environment. The notifier has a 1 s
+deadline; leave enough time for it when setting a separate command transport timeout.
+
+The helper records the attempt **before** calling `notify-send`, independently of the read receipts.
+An unsuccessful notification still counts toward the 15-minute quiet period. Repeated reads do not
+extend it; another category or a successful read does not reset it. The private file
+`<profile home>/keepassxc/notice-times.json` contains only category names and UTC timestamps.
+If the helper cannot safely update it or acquire the lock immediately, it skips the notice. This
+is best-effort feedback, not a delivery guarantee or a retry service.
 
 ## After a Hermes update
 

@@ -112,6 +112,45 @@ def fail_read(capsys, home):
 
 
 @pytest.mark.platforms("linux")
+def test_notify_child_gets_only_the_desktop_probe_environment(paired, capsys, monkeypatch, tmp_path):
+    from hermes_keepassxc import envhelper
+    home, start = paired
+    start("locked")
+    write_config(home)
+    script = install_notifier(monkeypatch, tmp_path)
+    monkeypatch.setenv("HTTPS_PROXY", "synthetic-parent-only")
+    monkeypatch.setenv("PARENT_ONLY_SECRET", SYNTHETIC)
+    calls = []
+    real = envhelper.subprocess.run
+
+    def spy(argv, **kwargs):
+        calls.append(kwargs.get("env"))
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(envhelper.subprocess, "run", spy)
+    assert fail_read(capsys, home)[0] == 2 and invocations(script) == 1
+    assert calls == [{"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"]}]
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("runtime", ["missing", "loose", "symlink"])
+def test_notify_never_routes_to_an_unverified_runtime(paired, capsys, monkeypatch, tmp_path, runtime):
+    home, _ = paired
+    write_config(home)
+    script = install_notifier(monkeypatch, tmp_path)
+    candidate = tmp_path / "other-runtime"
+    if runtime == "symlink":
+        candidate.symlink_to(os.environ["XDG_RUNTIME_DIR"])
+    elif runtime == "loose":
+        candidate.mkdir()
+        candidate.chmod(0o755)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(candidate))
+    code, out, _ = fail_read(capsys, home)
+    assert code == 2 and not out and invocations(script) == 0
+    assert not notice_path(home).exists()
+
+
+@pytest.mark.platforms("linux")
 def test_notify_locked_failure_uses_fixed_category_text(paired, capsys, monkeypatch, tmp_path):
     home, start = paired
     start("locked")

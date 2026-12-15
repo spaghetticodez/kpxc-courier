@@ -35,7 +35,7 @@ import sys
 from . import state
 from .config import ENV_NAME, UUID, group_name, group_uuids, settings, timeout, validate_groups
 from .errors import MESSAGES, KeePassError
-from .protocol import parse_object
+from .protocol import parse_object, validate_dir
 from .service import (associate, authenticated, crashes_without_url, fetch, identity, reassociate,
                       refuse_urlless_crash)
 
@@ -85,17 +85,19 @@ NOTIFY_TEXT = {
 SUPPORTED_PYTHON = (3, 14)
 
 
-def notify(category):
+def notify(category, runtime):
     """Best-effort desktop notice after a failed ``read --notify``: fixed category text, bounded
     time, and never able to change the read's exit code or output."""
     executable = next((path for path in NOTIFY_SEND if os.access(path, os.X_OK)), None)
     if executable is None:
         return
     text = NOTIFY_TEXT.get(category, NOTIFY_TEXT["internal"])
+    # Do not forward the caller's environment, including proxies or an alternate bus address.
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": str(runtime)}
     try:
         subprocess.run([executable, "--app-name=Hermes", NOTIFY_TITLE, text], stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=NOTIFY_TIMEOUT,
-                       check=False)
+                       env=env, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -477,12 +479,16 @@ def _claim_failure_notice(home, category):
 
 def notify_read_failure(home, category):
     """Notify a read failure unless this profile's category is quiet or the record is unsafe."""
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", ""))
     try:
+        if not runtime.is_absolute() or runtime.resolve() != runtime:
+            return
+        validate_dir(runtime, private=True)
         allowed = _claim_failure_notice(home, category)
-    except KeePassError:
+    except (KeePassError, OSError):
         return
     if allowed:
-        notify(category)
+        notify(category, runtime)
 
 
 def command_read(home):

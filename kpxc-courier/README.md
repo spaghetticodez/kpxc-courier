@@ -133,6 +133,19 @@ For inspection without a new lookup use `/kpxc` in a local session. It reads onl
 last helper receipts, not live vault state. It reports no names, UUIDs or paths and returns no status
 on messaging platforms. A delivery receipt does not prove Hermes applied the values.
 
+## Desktop failure notices (development build only)
+
+Notices are **off by default**. To opt in for a profile, set `notify: true` inside its existing
+`secrets.kpxc_courier` section in `config.yaml`. Use a YAML boolean, not a quoted string. Set it
+to `false` or remove the setting to turn notices off. This does not enable the source itself.
+
+On a failed automatic read, the helper can show a short, fixed message on the local desktop.
+It attempts at most one notice per failure category per profile in 15 minutes. A different failure
+can appear sooner. Consider who can see your screen: the notice can reveal that you use KeePassXC
+and why a load failed, but not names, paths, UUIDs or values. It cannot unlock the database or
+restart Hermes. Delivery needs a running desktop session and may not work during early startup.
+Use `/kpxc` for the last recorded result; silence does not mean success.
+
 ## Security and disclosure
 
 - **Network:** none at run time. The helper uses only the local KeePassXC socket. No telemetry.
@@ -141,7 +154,8 @@ on messaging platforms. A delivery receipt does not prove Hermes applied the val
   key never enter the Hermes process. `python_runtime: external`: Hermes installs no packages.
 - **Child process:** one helper run per load: the interpreter you configured, `-I -B`, the plugin's
   own `helper/` directory, argv only (no shell), stdin closed, an allowlisted environment plus
-  `XDG_RUNTIME_DIR` to find the socket, killed after `timeout_seconds`. Its output is parsed strictly;
+  `XDG_RUNTIME_DIR` to find the socket. The plugin allows `timeout_seconds` plus 1.25 s only when
+  notices are enabled, to cover the notifier's 1 s deadline. Its output is parsed strictly;
   its stderr is never printed. A native CLI action launches a separate manual helper with the same
   environment restrictions. The CLI checks its output format and uses fixed failure messages.
 - **Stored credential:** the helper, not the plugin, keeps the pairing key in
@@ -150,6 +164,7 @@ on messaging platforms. A delivery receipt does not prove Hermes applied the val
   version, entry UUIDs and timestamp), and an empty `approval-required` marker. These files are
   private (`0600`) and contain no entry values. Do not delete the marker or copy it between homes.
   Mapping edits also write `env.json` (`0600`), with mapping metadata, not passwords.
+  Optional notices store only failure categories and attempt times in `notice-times.json` (`0600`).
   The plugin itself writes no state. Failed fetches check for a fresh failure receipt. Local `/kpxc`
   reads both receipt types. Helper `status` also checks names in the profile's `.env` for conflicts.
 - **Redaction:** Hermes exact-redacts applied secret-source values that are secret-named or
