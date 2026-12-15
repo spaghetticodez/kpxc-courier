@@ -3,6 +3,39 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
+## 0.4.0 local candidate: automated qualification (not released)
+
+On 2026-12-15, the candidate at `1bb8bd5` ran from a Git archive in isolated Linux sandboxes
+on Python 3.14.10. Each row used a fresh home and a single pytest process, without networking,
+the desktop bus or the user's KeePassXC socket. Receipt IDs identify local records, not downloads.
+
+| Hermes | Core commit | Full suite | Receipt |
+|---|---|---|---|
+| 0.23.2 | `ae2a81ccc00e` | 578 passed, 10 warnings | `REL-040-0232-vxwfgo5s.json` |
+| 0.23.6 | `a6d60eda2aa6` | 578 passed, 10 warnings | `REL-040-0236-0k6tkkzh.json` |
+| 1.0.0 | `2e0157dd9307` | 578 passed | `REL-040-100-p6gzs6a0.json` |
+| 1.0.4 | `3158e0779add` | 575 passed, 3 expected failures | `REL-040-104-96nkz3t3.json` |
+| Local `main` snapshot | `a685d45d48bd` | 575 passed, 3 expected failures | `REL-040-main-2qmbwstb.json` |
+| Helper without Hermes | — | 340 passed, 15 Hermes-dependent skips | `REL-040-none-r6tim0dv.json` |
+
+Each of the five Hermes runs also passed all 15 offline plugin validation checks, with no validator
+warnings and a `safe` scan. The expected failures are confined to the separate `secrets.command`
+parser's handling of quotes and backslashes. The plugin's own exact-value tests passed.
+
+The helper environment was built offline from the committed hashes (`BUILD-HELPER-VENV-KPXC-COURIER-VENV-1BB8BD5-1bb8bd5.json`).
+The smoke check (`GUI-040-smoke-ffi2hv5a.json`) verified all 14 staged plugin files against Git
+and created a disposable database with two URL-bearing entries using KeePassXC CLI 2.8.0.
+It did not open a window. The separate pretest (`GUI-040-pretest-tqddmqzj.json`) used an encrypted
+synthetic socket, not that database. It covered the URL guard, first mapping, deferred second
+mapping, `unapproved` before any socket action, approval, two-value delivery and lock recovery.
+On 0.23.2, 1.0.0, 1.0.4 and the `main` snapshot, `hermes kpxc status` returned 0 while unlocked
+and 2 with the expected diagnostic while locked. Fresh-process probes checked application, exact
+redaction and that no values were applied when locked.
+
+**Still unverified for this candidate:** real GUI consent, remembered access across a restart,
+fresh package-manager installation, live upgrade and actual desktop notice delivery. The earlier
+0.3.0 GUI results do not carry over. No deliberate GUI crash test was repeated.
+
 ## 0.4.0 development: setup walkthrough (not released)
 
 On 2026-12-15 the runtime from `6faa603` was tested offline on Hermes 0.23.2, 1.0.4 and
