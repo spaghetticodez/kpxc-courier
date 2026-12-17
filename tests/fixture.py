@@ -43,6 +43,7 @@ class Server:
         self.runtime, self.fault = runtime, fault
         self.actions, self.payloads, self.errors = [], [], []
         self.entry_urls = {ENTRY: LOOKUP, "e" * 32: "https://" + "e" * 32 + ".hermes.invalid/"}
+        self.values = {ENTRY: SYNTHETIC, "e" * 32: SYNTHETIC}
         # Association model: id -> key pairs KeePassXC knows; associate stores under the name the
         # operator types (associate_id), overwriting an existing pair with that name.
         self.known = {ASSOCIATION["id"]: ASSOCIATION["key"]}
@@ -154,7 +155,8 @@ class Server:
                         selected = next((key for key, url in self.entry_urls.items() if url == lookup), None)
                     keys = payload["keys"]
                     assert len(keys) == 1 and self.known.get(keys[0]["id"]) == keys[0]["key"]
-                    entry = {"uuid": selected, "group": "Dedicated", "password": SYNTHETIC}
+                    entry = {"uuid": selected, "group": "Dedicated",
+                             "password": self.values.get(selected, SYNTHETIC)}
                     if self.fault == "second_empty" and entry["uuid"] != ENTRY:
                         entry["password"] = ""
                     if self.fault == "entry_uuid":
