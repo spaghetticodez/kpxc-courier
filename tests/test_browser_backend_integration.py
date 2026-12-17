@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("agent.vault_store", reason="needs a Hermes source checkout on PYTHONPATH")
 import hermes_cli.config  # noqa: E402
 import fixture  # noqa: E402
-from fixture import paired, write_config  # noqa: F401, E402
+from fixture import paired  # noqa: F401, E402
 
 sys.path.insert(0, str(fixture.HELPER.parent))
 import browser_backend  # noqa: E402
