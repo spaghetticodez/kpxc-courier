@@ -1,9 +1,10 @@
 manifest_version: 2
 name: kpxc-courier
-version: 0.4.0
+version: 0.5.0
 description: >-
-  Unofficial KeePassXC secret source for Hermes: a separate helper reads mapped entries from the
-  unlocked KeePassXC GUI over its local Browser Integration socket and Hermes receives only the values.
+  Unofficial KeePassXC integration for Hermes: a separate helper reads explicitly mapped entries from the
+  unlocked KeePassXC GUI over its local Browser Integration socket; secret-source values and opt-in
+  browser-vault fills stay inside Hermes and never reach the model.
 author: spaghetticodez
 license: MIT
 homepage: https://github.com/spaghetticodez/kpxc-courier
