@@ -13,8 +13,8 @@ from typing import Optional
 from agent.vault_backends.base import LoginBackend
 from agent.vault_store import VaultItemMeta, normalize_origin, totp_now
 
-from .helper.hermes_keepassxc import service
-from .helper.hermes_keepassxc.config import reference
+from helper.hermes_keepassxc import service
+from helper.hermes_keepassxc.config import reference
 
 
 PREFIX = "kpxc:"

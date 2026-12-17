@@ -430,7 +430,7 @@ def register(ctx):
     ctx.register_secret_source(CourierSource())
     # The browser backend is opt-in via vault.kpxc_courier.enabled and is
     # subject to Hermes' origin, redaction and plugin-provenance guards.
-    from .browser_backend import register as register_browser_backend
+    from browser_backend import register as register_browser_backend
     register_browser_backend(ctx, home)
     ctx.register_cli_command("kpxc", help="KeePassXC: pair, approve and map entries", setup_fn=setup_cli,
                              handler_fn=cli_main, description="Manage KeePassXC for the active Hermes profile. "
