@@ -105,6 +105,42 @@ separate pairings, mappings and approvals. Never put a password or API key on th
    neither entry access nor delivery. Restart existing Hermes processes when safe and check their own
    load reports. To pause, run `hermes config set secrets.kpxc_courier.enabled false`.
 
+## Autonomous browser logins
+
+The optional browser-login backend lets Hermes fill an explicitly mapped KeePassXC login through
+`browser_vault`, including a TOTP code from a second mapped entry. It is disabled unless both the
+existing secret source and this browser section are explicitly enabled. The browser-vault handle shows
+metadata only; Hermes resolves the password and code inside the protected fill path.
+
+Add a profile configuration like this after pairing and approving the entries (replace the UUIDs):
+
+```yaml
+secrets:
+  kpxc_courier:
+    enabled: true
+    # existing python, group, group_uuid, map and timeout_seconds settings remain here
+
+vault:
+  kpxc_courier:
+    enabled: true
+    logins:
+      keycloak:
+        origin: https://auth.example.org
+        identifier: walle
+        identifier_type: username
+        uuid: 0123456789abcdef0123456789abcdef
+        otp_uuid: fedcba9876543210fedcba9876543210
+```
+
+The `uuid` entry supplies the password. `otp_uuid`, when present, supplies a base32 TOTP seed
+(or an `otpauth://totp/...` value) from another approved password-field mapping. Do not put either
+secret in YAML. The origin is exact: no subdomains, paths or wildcard matching are inferred.
+
+Use the normal `browser_vault` list/fill/code flow after enabling the section. Hermes still owns the
+origin check, in-page re-check, redaction boundary and browser write. This integration requires the
+plugin to be installed from a Hermes `verified` or `official` catalog source; a community plugin is
+not permitted to register a browser login backend.
+
 ## Upgrading from 0.3.x
 
 **Pause before switching revisions:** `hermes config set secrets.kpxc_courier.enabled false`.
