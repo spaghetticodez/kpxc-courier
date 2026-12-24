@@ -37,6 +37,7 @@ early-boot notices have not.
 | `docs/` | [Helper guide](docs/HELPER.md), [UUID selection](docs/UUID_SELECTION.md), [what was tested](docs/VERIFICATION.md) |
 | `scripts/hermes_drift_check.py` | Static check of a Hermes source tree after an update |
 | `tests/` | Tests against a synthetic KeePassXC socket server; no real vault is involved |
+| `CONTRIBUTING.md` | [Scope and rules for changes](CONTRIBUTING.md) |
 
 ## Running the tests
 
