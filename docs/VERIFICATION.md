@@ -77,9 +77,9 @@ status, delivery and redaction checks. Both values loaded and were redacted agai
 without a new pairing (`DRILL-030-040-6lqx83v3.json`). The rehearsal checked for an unchanged map
 before reverting; 0.3.0 itself does not enforce the approval gate.
 
-**Still unverified for 0.4.0:** early-boot notifications and fresh package-manager installation.
-No deliberate GUI crash test was repeated. The offline rehearsal above is not a live upgrade; one
-live upgrade was observed afterwards and is described next.
+**Still unverified for 0.4.0:** early-boot notifications. No deliberate GUI crash test was repeated.
+The offline rehearsal above is not a live upgrade; one live upgrade was observed afterwards and is
+described next, followed by a fresh installation from the catalog.
 
 ## 0.4.0 preview: one live upgrade (observed, not a controlled test)
 
@@ -98,6 +98,24 @@ first were not recorded.
 
 It does not show a dialog, human consent, redaction or rollback on that installation.
 
+## 0.4.0 preview: fresh installation from the catalog
+
+On 2026-12-24, README setup steps 1 and 2 ran once in a fresh disposable Hermes home, on a Git
+archive of Hermes `main` at `4f19896848c` whose catalog entry pins `beca397`. The sandbox shared the
+host network, had no Git credentials or tokens, and could not reach the desktop bus or a KeePassXC
+socket (`CATALOG-INSTALL-CATALOG-BECA397-4F19896.json`).
+
+| Step | Result |
+|---|---|
+| `hermes plugins install kpxc-courier --enable` | Exit 0; listed as enabled, 0.4.0, `catalog:community`; the install record pins `beca397` |
+| Installed files | All 14 files identical to the commit; the only extra file is Hermes' own catalog record |
+| `hermes kpxc --help` | Exit 0, lists the actions |
+| `python3.14 -m venv`, then `pip install --require-hashes` from PyPI | The three pinned wheels installed (PyNaCl 1.6.2, cffi 2.1.1, pycparser 3.0) |
+| Helper `--help` and `status` from the installed directory | `status` exits 2 with the missing-pairing message, no traceback, no bytecode written |
+
+This covers one Hermes commit on x86_64 Linux. It did not pair, map, read or enable the secret
+source, and it does not cover the Hermes release floor or an installation by the desktop app.
+
 ## 0.4.0 setup walkthrough (earlier checkpoint)
 
 On 2026-12-15 the runtime from `6faa603` was tested offline on Hermes 0.23.2, 1.0.4 and
@@ -114,7 +132,8 @@ Hermes CLI and used a synthetic encrypted socket reporting KeePassXC 2.8.0.
 | Direct `map-list`, toggle notices on and off, pause and remove one mapping | No entry lookups |
 | Run `consent` again, then check status while paused | One lookup for consent, none for status |
 
-**Fresh installation is unverified.** On 0.23.2 and `ecfc138218e`, a separate installation from a
+**Fresh installation was unverified at this checkpoint** (see
+[the later catalog installation](#040-preview-fresh-installation-from-the-catalog)). On 0.23.2 and `ecfc138218e`, a separate installation from a
 local Git repository stopped before plugin publication. Even with managed Python and `uv` supplied,
 the Hermes package manager needed its own uncached dependencies and the sandbox had no network.
 This is not a test of installation from the public repository or catalog. The walkthrough does not

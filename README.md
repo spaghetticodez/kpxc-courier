@@ -23,8 +23,9 @@ That version uses the direct helper, not `hermes kpxc`.
 
 Linux only. Requires Hermes 0.23.2 or newer and Python 3.14 for the helper. **On KeePassXC 2.8.0,
 give every mapped entry a URL** [to avoid a crash](docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url).
-Tests used disposable profiles and databases. A fresh 0.4.0 package-manager install and a live
-upgrade have not been verified.
+Tests used disposable profiles and databases. One fresh catalog install and one live upgrade of
+0.4.0 [have been observed](docs/VERIFICATION.md#040-preview-one-live-upgrade-observed-not-a-controlled-test);
+early-boot notices have not.
 
 ## What is in this repository
 
