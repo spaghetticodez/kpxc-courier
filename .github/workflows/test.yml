@@ -1,0 +1,47 @@
+# Helper tests and lint without a Hermes checkout. The Hermes-dependent tests skip here; they run
+# locally against pinned Hermes versions (docs/VERIFICATION.md). No secrets are used.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LANG: C.UTF-8
+      TZ: UTC
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the hash-locked helper requirements and the test tools
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes -r kpxc-courier/helper/requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" -m pip install pytest==9.1.1 ruff==0.15.10
+      - name: Lint
+        run: |
+          "$RUNNER_TEMP/venv/bin/ruff" check --no-cache .
+      - name: Helper tests in disposable homes
+        run: |
+          base="$(mktemp -d)"
+          for leaf in home hermes runtime config data cache tmp; do mkdir -m 700 "$base/$leaf"; done
+          env HOME="$base/home" HERMES_HOME="$base/hermes" XDG_RUNTIME_DIR="$base/runtime" \
+              XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_CACHE_HOME="$base/cache" \
+              TMPDIR="$base/tmp" \
+            "$RUNNER_TEMP/venv/bin/python" -B -m pytest -c /dev/null --rootdir . -p no:cacheprovider -q -rfE tests
