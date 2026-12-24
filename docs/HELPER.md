@@ -250,6 +250,20 @@ The key is your statement, not a check: the protocol cannot tell the helper whet
 URL without the lookup that crashes. An entry mapped later without a URL brings the crash back.
 `status` repeats that warning on 2.8.0. Other KeePassXC versions ignore the key.
 
+### Hermes started before KeePassXC was unlocked
+
+A Hermes process that starts at login can read before KeePassXC is running or unlocked. The read
+fails with `unavailable` or `locked`, Hermes keeps running and that process has **no keys** until
+it loads again. Nothing retries on its own.
+
+1. Start and unlock KeePassXC.
+2. Restart the Hermes process that started early, for example the gateway. A multiplexed desktop
+   `/reload` also refreshes the profile's sources.
+3. Check that process's log for `KeePassXC (kpxc-courier): applied N secrets`.
+
+To see the failure when it happens, opt in with `hermes config set secrets.kpxc_courier.notify true`.
+Delivery this early in a session is not verified; see [Notification limits](#notification-limits).
+
 ## Without the plugin: `secrets.command`
 
 > **Prefer `secrets.kpxc_courier`.** Starting with Hermes 1.0.1, the built-in command source uses
