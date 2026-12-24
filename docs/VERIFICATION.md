@@ -77,8 +77,26 @@ status, delivery and redaction checks. Both values loaded and were redacted agai
 without a new pairing (`DRILL-030-040-6lqx83v3.json`). The rehearsal checked for an unchanged map
 before reverting; 0.3.0 itself does not enforce the approval gate.
 
-**Still unverified for 0.4.0:** early-boot notifications, fresh package-manager installation and a
-live upgrade. No deliberate GUI crash test was repeated.
+**Still unverified for 0.4.0:** early-boot notifications and fresh package-manager installation.
+No deliberate GUI crash test was repeated. The offline rehearsal above is not a live upgrade; one
+live upgrade was observed afterwards and is described next.
+
+## 0.4.0 preview: one live upgrade (observed, not a controlled test)
+
+One existing installation moved from the 0.3.0 catalog pin to the 0.4.0 pin `beca397` on 2026-12-23,
+on Linux with KeePassXC 2.8.0 and Python 3.14.10. This is a record of what its files and logs showed
+afterwards, with no harness and no receipt. The upgrade command and whether the source was paused
+first were not recorded.
+
+| Observation | Source |
+|---|---|
+| The catalog install record names `beca397`, tier `community`; all installed files match that commit | Install record and a file comparison with the Git tree |
+| The approval files were created in the same minute as the install; the pairing and the map were not rewritten | File times in the profile's `keepassxc/` directory |
+| The first Hermes start after the upgrade applied both mapped values without a new pairing | Hermes log line `applied 2 secrets` |
+| Delivery continued after a later Hermes update, and the static drift check passed 4 of 4 on that source | Hermes log and `scripts/hermes_drift_check.py` |
+| Starts that ran before KeePassXC was up failed with `unavailable` and applied nothing until Hermes started again | Hermes log; see [HELPER.md](HELPER.md#hermes-started-before-keepassxc-was-unlocked) |
+
+It does not show a dialog, human consent, redaction or rollback on that installation.
 
 ## 0.4.0 setup walkthrough (earlier checkpoint)
 
