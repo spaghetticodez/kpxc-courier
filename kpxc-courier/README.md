@@ -9,7 +9,7 @@ You don't need a plaintext copy in `.env`. A separate helper talks to KeePassXC.
 It never asks for your master password, never unlocks or exports the database, and has no plaintext
 fallback.
 
-> **0.4.0 preview.** Already paired? [Upgrade from 0.3.x](#upgrading-from-03x) instead of pairing again.
+> Already paired? [Upgrade from 0.3.x or 0.4.0](#upgrading-from-03x) instead of pairing again.
 > If your installed version is 0.3.0, use the
 > [pinned setup guide](https://github.com/spaghetticodez/kpxc-courier/blob/7665eff992a18b38c21db8c59905bd9e9e1d532f/kpxc-courier/README.md#setup).
 > That version has no `hermes kpxc` command.
@@ -40,9 +40,9 @@ assume the default home `~/.hermes` in that environment. For a named profile use
 instead of `hermes` throughout and change both the plugin path and any `--home` to match. Profiles have
 separate pairings, mappings and approvals. Never put a password or API key on the command line.
 
-1. **Install the plugin.** If the Hermes catalog lists 0.4.0, run `hermes plugins install kpxc-courier --enable`.
+1. **Install the plugin.** If the Hermes catalog lists 0.4.0 or newer, run `hermes plugins install kpxc-courier --enable`.
    If it still lists 0.3.0, wait for the catalog update or install directly from GitHub instead.
-   For a direct install, review the commit, check that `kpxc-courier/plugin.yaml` says `0.4.0`,
+   For a direct install, review the commit, check the version in `kpxc-courier/plugin.yaml`,
    and replace the placeholder with that commit's full 40-character SHA. Use only one method.
 
    ```sh
@@ -50,8 +50,8 @@ separate pairings, mappings and approvals. Never put a password or API key on th
    ```
 
    Check the source and revision before accepting any prompts. A Git pin is not a catalog review.
-   Hermes may need network access for Python, `uv` and its own dependencies. A fresh package-manager
-   install of 0.4.0 is [not verified](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/VERIFICATION.md).
+   Hermes may need network access for Python, `uv` and its own dependencies. A fresh catalog install
+   was [checked once](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/VERIFICATION.md#040-preview-fresh-installation-from-the-catalog).
    Enabling the **plugin** makes the commands available; leave the **secret source** off until step 6.
 
 2. **Create a fresh Python 3.14 environment for the helper.** pip checks PyNaCl, cffi and pycparser
@@ -114,12 +114,16 @@ Do not copy the pairing to another home. Check every mapped entry's URL on KeePa
 
 - **Catalog install:** publishing to `main` does not change the catalog pin. Check your Hermes
   update settings first: some versions can apply a new catalog pin automatically. If you still
-  have 0.3.0, wait for the 0.4.0 catalog entry before running `hermes plugins update kpxc-courier`.
+  have 0.3.0, wait for a 0.4 catalog entry before running `hermes plugins update kpxc-courier`.
 - **Direct Git pin:** use `hermes plugins install <same-source> --force --ref <full-commit-id>`
-  with the original source and the reviewed 0.4.0 commit. A direct pin does not track `main`.
+  with the original source and the reviewed 0.4 commit. A direct pin does not track `main`.
 
 Verify the installed `plugin.yaml` version before continuing. The helper requirements are unchanged
-from 0.3.0.
+from 0.3.0 to 0.4.0.
+
+**From 0.4.0 to 0.4.1** nothing needs migrating: the plugin and helper code are the same. 0.4.1 pins
+pycparser 3.12 instead of 3.0 in `helper/requirements.txt`. An existing helper venv keeps working;
+to match the new pins, create it again as in setup step 2. The pairing, map and approvals are kept.
 
 Keep the existing pairing. While paused, run `hermes kpxc map list` and check every name and UUID.
 **Stop if you do not recognize the entire map.** Otherwise, with the intended database unlocked, run:
@@ -212,6 +216,7 @@ After fixing the problem, repeat setup step 6. Do not run the helper's `read` to
 | Category or symptom | Fix |
 |---|---|
 | `locked` | Unlock KeePassXC, then restart Hermes |
+| Keys missing after login or boot | Hermes started before KeePassXC was unlocked and does not retry. Unlock, then restart that Hermes process ([details](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/HELPER.md#hermes-started-before-keepassxc-was-unlocked)) |
 | `unavailable` | Start KeePassXC with Browser Integration enabled |
 | `unapproved`, or all keys missing after an add | Check `hermes kpxc map list`. Remove an unwanted pending name or run `hermes kpxc consent` for the verified set. |
 | `busy` | Wait for the other helper operation to finish and retry; no need to pair again |

@@ -3,6 +3,30 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
+## 0.4.1: what changed and what was rerun
+
+0.4.1 has the same plugin and helper code as 0.4.0. It changes the version in `plugin.yaml`, the
+pycparser pin in `helper/requirements.txt` (3.0 to 3.12, one pure-Python wheel) and the plugin README.
+The sections below still describe runs made on 0.4.0; they were not repeated unless listed here.
+
+On 2026-12-24, on Linux x86_64 with Python 3.14.10, in the same isolated sandboxes without networking:
+
+| Run | Result | Receipt |
+|---|---|---|
+| Helper tests with no Hermes, on a venv built from the new requirements file | 340 passed, 15 Hermes-dependent skips | `CORE-V041-NONE-PYCPARSER312.json` |
+| Full suite on Hermes 0.23.2 (`ae2a81ccc00e`) | 578 passed, 10 warnings | `CORE-V041-STOCK-CORE-0232.json` |
+| Full suite on Hermes `main` at `4f19896848c` | 575 passed, 3 expected failures | `CORE-V041-STOCK-CORE-MAIN-4F19896.json` |
+| Offline `hermes plugins validate` on both | 15 of 15 checks, no warnings, scan `safe` | `VALIDATE-V041-VAL-*.json` |
+
+The two full-suite runs used the earlier test environment, which holds pycparser 3.0; they cover
+the version change, not the new pin. With network, `pip install --require-hashes` installed PyNaCl
+1.6.2, cffi 2.1.1 and pycparser 3.12 from PyPI into a fresh venv, and refused the same file with one
+altered hash digit. The repository's CI repeats the install and the helper tests on each push.
+
+**Not repeated for 0.4.1:** every real KeePassXC window run, the notification checks, the upgrade
+rehearsal and the fresh catalog installation. They carry over only because the code is unchanged.
+The expected failures are the same `secrets.command` parser cases as in 0.4.0.
+
 ## 0.4.0 preview: automated qualification
 
 On 2026-12-15, the candidate at `1bb8bd5` ran from a Git archive in isolated Linux sandboxes

@@ -7,9 +7,9 @@ You don't need a plaintext copy in `.env`. Not affiliated with or endorsed by th
 It never asks for your master password, never unlocks or exports the database, and has no plaintext
 fallback. Your desktop keyring stays as it is.
 
-## 0.4.0 preview
+## Version 0.4
 
-**[Set up 0.4.0](kpxc-courier/README.md#setup)** · **[Upgrade from 0.3.x](kpxc-courier/README.md#upgrading-from-03x)** · [What was tested](docs/VERIFICATION.md)
+**[Set up](kpxc-courier/README.md#setup)** · **[Upgrade from 0.3.x or 0.4.0](kpxc-courier/README.md#upgrading-from-03x)** · [What was tested](docs/VERIFICATION.md)
 
 - `hermes kpxc` pairs a profile, manages mappings and checks the connection. A normal `map add`
   verifies all proposed entries before saving. One pending entry blocks all automatic KeePassXC
