@@ -53,14 +53,14 @@ full suite against the minimum and stable Hermes revisions pinned in `.github/wo
 Review and update the stable SHA when a new release is qualified. The moving `main` job is advisory.
 The workflow runs on pull requests, pushes to `main`, manual dispatch and Mondays at 06:17 UTC.
 
-To reproduce integration on Linux x86_64 with system Python 3.14 and unprivileged Bubblewrap,
-use a fresh test venv and a clean, separate Hermes source checkout. From this repository's root:
+To reproduce integration on Linux x86_64, use a clean, separate Hermes source checkout,
+Python 3.14 with pip and Docker as a non-root user. From this repository's root:
 
 ```sh
-python3.14 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: --require-hashes \
+wheels=$(mktemp -d)
+python3.14 -I -m pip --isolated download --dest "$wheels" --only-binary=:all: --require-hashes \
   -r kpxc-courier/helper/requirements.txt -r .github/hermes-test-requirements.txt
-bash scripts/ci-hermes.sh /path/to/hermes-agent .venv
+bash scripts/ci-hermes.sh /path/to/hermes-agent "$wheels"
 ```
 
 This tests the source contracts with a minimal test environment, not a complete Hermes installation.

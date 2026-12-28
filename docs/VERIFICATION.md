@@ -74,7 +74,7 @@ this change; these tests did not request another read from the live database.
 
 The same `scripts/ci-hermes.sh` runner used by the integration workflow ran locally on Linux
 x86_64 with Python 3.14.10, the helper lock and `.github/hermes-test-requirements.txt`. Each
-run used a separate offline Bubblewrap sandbox and a stock source tree. These are local results,
+run used a separate offline, non-root Docker container and a stock source tree. These are local results,
 not GitHub-hosted runner results or full installations of Hermes.
 
 | Hermes | Revision | Result |

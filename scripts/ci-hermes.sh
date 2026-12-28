@@ -1,42 +1,37 @@
 #!/usr/bin/env bash
-# Run from the plugin root. Both arguments must be prepared before entering the sandbox.
+# Linux x86_64. Run from the plugin root, with a clean stock Hermes export.
 set -euo pipefail
 core=$(realpath -e "${1:?Hermes checkout required}")
-venv=$(realpath -e "${2:?test venv required}")
+wheels=$(realpath -e "${2:?wheel directory required}")
 test -f "$core/agent/secret_sources/base.py"
-test -x "$venv/bin/python"
+test -d "$wheels"
+test "$(id -u)" != 0
 
-# setup-python uses a standalone prefix under /opt, unlike the system Python in /usr.
-base=$(dirname "$(dirname "$(realpath -e "$venv/bin/python")")")
-mounts=()
-if [[ $base != /usr ]]; then
-    [[ $base == /opt/* ]] || { echo 'Expected system Python or setup-python under /opt' >&2; exit 1; }
-    mounts+=(--ro-bind "$base" "$base")
-fi
-
-# No inherited runner variables, desktop buses, real /run/user sockets or writable checkouts.
-# Mount only test inputs from this repository, never the developer's .git or .hermes directories.
-sandbox=$(command -v bwrap)
-exec env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC "$sandbox" \
-    --unshare-all --die-with-parent --new-session --ro-bind /usr /usr \
-    --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
-    --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
-    --proc /proc --dev /dev --tmpfs /run --dir /run/user --tmpfs /tmp --dir /var/tmp \
-    "${mounts[@]}" --ro-bind "$venv" /venv --ro-bind "$core" /core \
-    --ro-bind "$PWD/kpxc-courier" /plugin/kpxc-courier --ro-bind "$PWD/tests" /plugin/tests \
-    --ro-bind "$PWD/scripts" /plugin/scripts --ro-bind "$PWD/LICENSE" /plugin/LICENSE \
-    --ro-bind "$PWD/pyproject.toml" /plugin/pyproject.toml --chdir /plugin \
-    --setenv LD_LIBRARY_PATH "$base/lib" --setenv PATH /venv/bin:/usr/bin:/bin \
-    --setenv HOME /tmp/home --setenv HERMES_HOME /tmp/hermes --setenv HERMES_RUNTIME_DIR /tmp/hr \
-    --setenv XDG_RUNTIME_DIR /tmp/run --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_DATA_HOME /tmp/data \
-    --setenv XDG_CACHE_HOME /tmp/cache --setenv XDG_STATE_HOME /tmp/state --setenv TMPDIR /tmp/tmp \
-    --setenv PYTHONDONTWRITEBYTECODE 1 --setenv PYTHONPATH /core -- /bin/bash -eu -c '
+# Official python:3.14.10-slim-bookworm, linux/amd64. No runner environment, credentials,
+# desktop buses, writable checkouts or host /run/user. Only synthetic tests run in this container.
+image=docker.io/library/python@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff
+inputs=()
+for path in kpxc-courier tests scripts LICENSE pyproject.toml .github/hermes-test-requirements.txt; do
+    inputs+=(--mount "type=bind,src=$PWD/$path,dst=/plugin/$path,readonly")
+done
+exec docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" --pids-limit 256 --tmpfs /tmp:rw,nosuid,nodev,exec,size=512m,mode=1777 \
+    --tmpfs "/run/user:rw,nosuid,nodev,noexec,uid=$(id -u),mode=0700" \
+    --mount "type=bind,src=$core,dst=/core,readonly" --mount "type=bind,src=$wheels,dst=/wheels,readonly" \
+    "${inputs[@]}" --workdir /plugin --env HOME=/tmp/home --env HERMES_HOME=/tmp/hermes \
+    --env HERMES_RUNTIME_DIR=/tmp/hr --env XDG_RUNTIME_DIR=/tmp/run --env XDG_CONFIG_HOME=/tmp/config \
+    --env XDG_DATA_HOME=/tmp/data --env XDG_CACHE_HOME=/tmp/cache --env XDG_STATE_HOME=/tmp/state \
+    --env TMPDIR=/tmp/tmp --env PYTHONDONTWRITEBYTECODE=1 --env TZ=UTC "$image" /bin/bash -eu -c '
         mkdir -m 700 /tmp/{home,hermes,hr,run,config,data,cache,state,tmp}
+        python -I -m venv /tmp/venv
+        export PATH=/tmp/venv/bin:$PATH
+        python -I -m pip --isolated install --no-index --find-links=/wheels --only-binary=:all: --require-hashes \
+            -r kpxc-courier/helper/requirements.txt -r .github/hermes-test-requirements.txt
+        python -I -m pip check
         python -IB scripts/hermes_drift_check.py --hermes-source /core
-        python -B -m pytest -c /dev/null --rootdir . -p no:cacheprovider -q -rfEsx --tb=short \
+        PYTHONPATH=/core python -B -m pytest -c /dev/null --rootdir . -p no:cacheprovider -q -rfEsx --tb=short \
             --junitxml=/tmp/report.xml tests
-        # Parse only the report just generated in this private tmpfs, inside the sandbox.
-        # importorskip is intentional in the helper job, never in integration.
+        # Read only the report just generated in this private tmpfs, inside the sandbox.
         python -IB -c "
 import xml.etree.ElementTree as ET
 report = ET.parse(\"/tmp/report.xml\")

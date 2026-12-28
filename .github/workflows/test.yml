@@ -81,24 +81,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
-      - name: Prepare isolated test tools
+      - name: Download hash-locked wheels without running the checkout
         run: |
           git -C core rev-parse HEAD
-          if ! command -v bwrap >/dev/null; then
-            # Extract the signed Ubuntu archive's package locally, without running maintainer scripts.
-            mkdir -p "$RUNNER_TEMP/apt/lists/partial"
-            cd "$RUNNER_TEMP/apt"
-            opts=(-o "Dir::State::lists=$PWD/lists" -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-            apt-get "${opts[@]}" update
-            apt-get "${opts[@]}" download bubblewrap
-            dpkg-deb -x bubblewrap_*.deb unpacked
-            echo "$PWD/unpacked/usr/bin" >> "$GITHUB_PATH"
-            cd "$GITHUB_WORKSPACE"
-          fi
-          python -I -m venv "$RUNNER_TEMP/integration"
-          "$RUNNER_TEMP/integration/bin/python" -I -m pip --isolated install --only-binary=:all: --require-hashes \
+          python -I -m pip --isolated download --dest "$RUNNER_TEMP/wheels" --only-binary=:all: --require-hashes \
             -r plugin/kpxc-courier/helper/requirements.txt -r plugin/.github/hermes-test-requirements.txt
-          "$RUNNER_TEMP/integration/bin/python" -I -m pip check
       - name: Check drift and run the full suite offline
         working-directory: plugin
-        run: bash scripts/ci-hermes.sh "$GITHUB_WORKSPACE/core" "$RUNNER_TEMP/integration"
+        run: bash scripts/ci-hermes.sh "$GITHUB_WORKSPACE/core" "$RUNNER_TEMP/wheels"
