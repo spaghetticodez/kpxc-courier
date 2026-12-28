@@ -48,7 +48,25 @@ python3.14 -m venv .venv
 
 The tests use a synthetic encrypted socket. They need no KeePassXC and must never be pointed at a
 real database. Tests that need Hermes skip unless a Hermes source checkout is on `PYTHONPATH`.
-Pull requests run the lint and the helper tests automatically, without Hermes and without secrets.
+The helper job runs lint and tests without Hermes. A separate Linux integration job runs the
+full suite against the minimum and stable Hermes revisions pinned in `.github/workflows/test.yml`.
+Review and update the stable SHA when a new release is qualified. The moving `main` job is advisory.
+The workflow runs on pull requests, pushes to `main`, manual dispatch and Mondays at 06:17 UTC.
+
+To reproduce integration on Linux x86_64 with system Python 3.14 and unprivileged Bubblewrap,
+use a fresh test venv and a clean, separate Hermes source checkout. From this repository's root:
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: --require-hashes \
+  -r kpxc-courier/helper/requirements.txt -r .github/hermes-test-requirements.txt
+bash scripts/ci-hermes.sh /path/to/hermes-agent .venv
+```
+
+This tests the source contracts with a minimal test environment, not a complete Hermes installation.
+The runner isolates the homes, sockets and network before imports. Missing sandbox support or
+unexpected skips fail the job. Do not retry unsandboxed. The known legacy `secrets.command`
+expected failures are separate from skips.
 
 Write a failing test first for any behaviour change, and say in the pull request which commands you
 ran and what they printed. "Not run" is an acceptable answer; an invented result is not.

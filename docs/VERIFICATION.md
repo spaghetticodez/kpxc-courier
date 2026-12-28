@@ -23,9 +23,9 @@ the version change, not the new pin. With network, `pip install --require-hashes
 1.6.2, cffi 2.1.1 and pycparser 3.12 from PyPI into a fresh venv, and refused the same file with one
 altered hash digit. The repository's CI repeats the install and the helper tests on each push.
 
-**Not repeated for 0.4.1:** every real KeePassXC window run, the notification checks, the upgrade
-rehearsal and the fresh catalog installation. They carry over only because the code is unchanged.
-The expected failures are the same `secrets.command` parser cases as in 0.4.0.
+The expected failures are the same `secrets.command` parser cases as in 0.4.0. The real KeePassXC
+window tests and notification checks were not repeated for 0.4.1. The catalog install and upgrade
+checks below are separate from those tests.
 
 ### 2026-12-28: full suite with pycparser 3.12
 
@@ -43,6 +43,48 @@ To check behaviour separately from source structure, we ran Hermes' secret-sourc
 and lifecycle tests on `6f45ed3342d` (19 passed). In a separate control, the same synthetic
 value was visible before registration and masked afterwards, with the surrounding text intact.
 These checks used disposable homes, not a personal vault or a live installation.
+
+### 2026-12-28: fresh catalog installation and one live upgrade
+
+On Linux x86_64, `hermes plugins install kpxc-courier --enable` installed the community catalog
+entry in an empty profile on Hermes `6f45ed3342d`. Both install records pinned `cad2823`. All 14
+files matched the release byte for byte; the only additional file was Hermes' catalog marker.
+The CLI listed the enabled plugin as 0.4.1. A separate Python 3.14 venv installed the three
+hash-locked wheels from the installed requirements file. Before pairing, both the helper and
+`hermes kpxc status` returned exit 2 with a pairing diagnostic.
+
+Only acquisition had network access. With a synthetic socket and fresh Hermes processes, the
+installed source delivered the exact mapped value and Hermes masked it. With the fixture locked,
+Hermes received nothing, the helper recorded `locked` and it never requested a login. This did
+not exercise real GUI consent.
+
+For the live upgrade, we rehearsed a 0.4.0 → 0.4.1 → 0.4.0 rollback on copies, then swapped in
+that verified catalog directory and updated its install record under the update locks. This was
+not a test of the in-place `hermes plugins update` command. The existing pairing, map, approvals
+and helper environment (pycparser 3.0) stayed in place. After a restart on Hermes `2cb319ffe56`,
+the gateway reported two secrets applied, matching the helper's success receipt. This was one
+observed startup, not a test of how downstream services use the credentials.
+
+We then rebuilt the helper dependencies offline with the 0.4.1 hashes and switched to pycparser
+3.12. Before and after the switch, the replacement passed a read-only mapping and approval check
+and the isolated delivery, masking and locked-socket tests. The startup observation above predates
+this change; these tests did not request another read from the live database.
+
+### 2026-12-28: local runs of the integration job
+
+The same `scripts/ci-hermes.sh` runner used by the integration workflow ran locally on Linux
+x86_64 with Python 3.14.10, the helper lock and `.github/hermes-test-requirements.txt`. Each
+run used a separate offline Bubblewrap sandbox and a stock source tree. These are local results,
+not GitHub-hosted runner results or full installations of Hermes.
+
+| Hermes | Revision | Result |
+|---|---|---|
+| Minimum 0.23.2 | `ae2a81ccc00e` | 590 passed, 10 upstream deprecation warnings |
+| Stable 1.1.2 | `d8778557d325` | 587 passed, 3 expected failures |
+| `main` snapshot | `f32e96a26d99` | 587 passed, 3 expected failures |
+
+All four drift checks passed on each revision. No tests skipped. Both sets of expected failures
+were the legacy command parser cases described above.
 
 ## 0.4.0 preview: automated qualification
 

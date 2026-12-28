@@ -1,11 +1,13 @@
-# Helper tests and lint without a Hermes checkout. The Hermes-dependent tests skip here; they run
-# locally against pinned Hermes versions (docs/VERIFICATION.md). No secrets are used.
+# Keep the no-Hermes helper job separate: integration must not silently skip missing imports.
 name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1' # Monday, UTC
 
 permissions:
   contents: read
@@ -40,8 +42,63 @@ jobs:
       - name: Helper tests in disposable homes
         run: |
           base="$(mktemp -d)"
-          for leaf in home hermes runtime config data cache tmp; do mkdir -m 700 "$base/$leaf"; done
-          env HOME="$base/home" HERMES_HOME="$base/hermes" XDG_RUNTIME_DIR="$base/runtime" \
+          for leaf in home hermes hr runtime config data cache state tmp; do mkdir -m 700 "$base/$leaf"; done
+          env HOME="$base/home" HERMES_HOME="$base/hermes" HERMES_RUNTIME_DIR="$base/hr" \
+              XDG_RUNTIME_DIR="$base/runtime" XDG_STATE_HOME="$base/state" \
               XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_CACHE_HOME="$base/cache" \
               TMPDIR="$base/tmp" \
             "$RUNNER_TEMP/venv/bin/python" -B -m pytest -c /dev/null --rootdir . -p no:cacheprovider -q -rfE tests
+
+  integration:
+    name: Hermes ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: minimum (0.23.2)
+            ref: ae2a81ccc00e9b7c06301523e5bb09608397149c
+            experimental: false
+          - label: stable (1.1.2)
+            ref: d8778557d325ba4ad5c7da02ec9717c7e7b72e66
+            experimental: false
+          - label: main (advisory)
+            ref: main
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: plugin
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ matrix.ref }}
+          path: core
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Prepare isolated test tools
+        run: |
+          git -C core rev-parse HEAD
+          if ! command -v bwrap >/dev/null; then
+            # Extract the signed Ubuntu archive's package locally, without running maintainer scripts.
+            mkdir -p "$RUNNER_TEMP/apt/lists/partial"
+            cd "$RUNNER_TEMP/apt"
+            opts=(-o "Dir::State::lists=$PWD/lists" -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            apt-get "${opts[@]}" update
+            apt-get "${opts[@]}" download bubblewrap
+            dpkg-deb -x bubblewrap_*.deb unpacked
+            echo "$PWD/unpacked/usr/bin" >> "$GITHUB_PATH"
+            cd "$GITHUB_WORKSPACE"
+          fi
+          python -I -m venv "$RUNNER_TEMP/integration"
+          "$RUNNER_TEMP/integration/bin/python" -I -m pip --isolated install --only-binary=:all: --require-hashes \
+            -r plugin/kpxc-courier/helper/requirements.txt -r plugin/.github/hermes-test-requirements.txt
+          "$RUNNER_TEMP/integration/bin/python" -I -m pip check
+      - name: Check drift and run the full suite offline
+        working-directory: plugin
+        run: bash scripts/ci-hermes.sh "$GITHUB_WORKSPACE/core" "$RUNNER_TEMP/integration"
