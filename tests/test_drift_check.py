@@ -72,6 +72,34 @@ def test_incomplete_exact_redaction_fails_only_that_check(tmp_path, relative, ol
     assert all(found.values())
 
 
+DIRECT = "redact_secret_source_values(redact_registered_vault_values(text))"
+DELEGATE = "_redact_exact_values(text)"
+
+
+@pytest.mark.parametrize("entry, helper, expected", [
+    (f"text = {DIRECT}", None, True),
+    (f"text = {DELEGATE}", f"return {DIRECT}", True),
+    (f"text = {DELEGATE}", None, False),
+    ("pass", f"return {DIRECT}", False),
+    (DIRECT, None, False),
+    (DELEGATE, f"return {DIRECT}", False),
+    (f"text = {DELEGATE}", f"{DIRECT}; return text", False),
+    (f"text = {DELEGATE}", "return redact_registered_vault_values(text)", False),
+    ("text = _redact_exact_values(other)", f"return {DIRECT}", False),
+    (f"if False: text = {DIRECT}", None, False),
+    (f"return text; text = {DIRECT}", None, False),
+    (f"text = {DELEGATE}", f"return text; return {DIRECT}", False),
+])
+def test_exact_redaction_requires_connected_scrub(tmp_path, entry, helper, expected):
+    module = load()
+    root = copy_core(tmp_path)
+    code = f"def redact_sensitive_text(text):\n    {entry}\n    return text\n"
+    if helper:
+        code += f"def _redact_exact_values(text):\n    {helper}\n"
+    (root / "agent/redact.py").write_text(code, encoding="utf-8")
+    assert results(module, root)["exact_redaction"] is expected
+
+
 def test_a_tree_without_the_redaction_module_fails_even_with_a_private_hook(tmp_path, capsys):
     module = load()
     root = copy_core(tmp_path)

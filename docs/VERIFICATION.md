@@ -27,6 +27,23 @@ altered hash digit. The repository's CI repeats the install and the helper tests
 rehearsal and the fresh catalog installation. They carry over only because the code is unchanged.
 The expected failures are the same `secrets.command` parser cases as in 0.4.0.
 
+### 2026-12-28: full suite with pycparser 3.12
+
+The full suite ran offline against Hermes `6f45ed3342d` with Python 3.14.10 and all three
+hash-locked helper dependencies (PyNaCl 1.6.2, cffi 2.1.1 and pycparser 3.12). The shipped
+`kpxc-courier/` directory was unchanged from `v0.4.1` (`cad2823`). With 12 new drift-check
+cases, **587 tests passed**. The only other results were the same three expected failures in
+the legacy `secrets.command` parser.
+
+Hermes moved exact redaction into `_redact_exact_values`. The old drift checker missed that
+call and reported a failure. The updated checker recognizes both the direct and delegated
+forms. All 34 drift-check tests passed on each of Hermes 0.23.2 and `6f45ed3342d`.
+
+To check behaviour separately from source structure, we ran Hermes' secret-source redaction
+and lifecycle tests on `6f45ed3342d` (19 passed). In a separate control, the same synthetic
+value was visible before registration and masked afterwards, with the surrounding text intact.
+These checks used disposable homes, not a personal vault or a live installation.
+
 ## 0.4.0 preview: automated qualification
 
 On 2026-12-15, the candidate at `1bb8bd5` ran from a Git archive in isolated Linux sandboxes

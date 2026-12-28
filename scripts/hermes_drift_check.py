@@ -149,29 +149,50 @@ def _calls(tree, name):
         or (isinstance(node.func, ast.Attribute) and node.func.attr == name)) for node in ast.walk(tree))
 
 
+def _scrubs_text(redact):
+    """Recognize the two stock assignments, not arbitrary calls elsewhere in the tree."""
+    scrub = top_level(redact, ast.FunctionDef, "redact_sensitive_text")
+    if scrub is None:
+        return False
+    exact = "redact_secret_source_values(redact_registered_vault_values(text))"
+    for stmt in scrub.body:
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            break
+        if not isinstance(stmt, ast.Assign):
+            continue
+        # Compare normalized syntax so comments and line wrapping do not matter.
+        assignment = ast.unparse(stmt)
+        if assignment == f"text = {exact}":
+            return True
+        if assignment == "text = _redact_exact_values(text)":
+            helper = top_level(redact, ast.FunctionDef, "_redact_exact_values")
+            return (helper is not None and len(helper.body) == 1
+                    and ast.unparse(helper.body[0]) == f"return {exact}")
+    return False
+
+
 def upstream_redaction_missing(root):
-    """None when exact redaction of applied secret-source values (Hermes 0.23.2+) is wired end to end,
-    else what is missing."""
+    """Check known source shapes; only a runtime test can prove masking."""
     try:
         module = parse(root, SECRET_REDACTION)
         loader = parse(root, ENV_LOADER)
-        scrub = top_level(parse(root, REDACT), ast.FunctionDef, "redact_sensitive_text")
-    except Drift:
-        return "agent/redact_secret_sources.py or hermes_cli/env_loader.py is absent"
+        redact = parse(root, REDACT)
+    except Drift as exc:
+        return str(exc)
     for name in ("publish_secret_source_values", "redact_secret_source_values"):
         if top_level(module, ast.FunctionDef, name) is None:
             return f"agent.redact_secret_sources.{name} is gone"
     if not _calls(loader, "publish_secret_source_values"):
         return "the env loader no longer publishes applied secret-source values"
-    if scrub is None or not _calls(scrub, "redact_secret_source_values"):
-        return "redact_sensitive_text no longer scrubs secret-source values"
+    if not _scrubs_text(redact):
+        return "unrecognized scrub path in redact_sensitive_text"
     return None
 
 
 def check_exact_redaction(root):
     missing = upstream_redaction_missing(root)
     if missing is not None:
-        raise Drift(f"no exact redaction of secret-source values: {missing}. Update Hermes to 0.23.2 or later")
+        raise Drift(f"exact redaction unverified: {missing}. Check Hermes version (minimum 0.23.2) and wiring")
 
 
 CHECKS = (("api_version", check_api_version), ("error_kinds", check_error_kinds),
