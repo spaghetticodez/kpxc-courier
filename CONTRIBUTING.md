@@ -41,7 +41,7 @@ personal KeePassXC:** some tests bind sockets in `XDG_RUNTIME_DIR` or `/run/user
 ```bash
 python3.14 -m venv .venv
 .venv/bin/python -m pip install --require-hashes -r kpxc-courier/helper/requirements.txt
-.venv/bin/python -m pip install pytest ruff
+.venv/bin/python -m pip install --require-hashes -r .github/test-tools-requirements.txt
 .venv/bin/ruff check .
 .venv/bin/python -m pytest -q tests
 ```

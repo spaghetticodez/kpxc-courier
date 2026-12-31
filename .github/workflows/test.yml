@@ -35,7 +35,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes -r kpxc-courier/helper/requirements.txt
-          "$RUNNER_TEMP/venv/bin/python" -m pip install pytest==9.1.1 ruff==0.15.10
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes -r .github/test-tools-requirements.txt
       - name: Lint
         run: |
           "$RUNNER_TEMP/venv/bin/ruff" check --no-cache .
