@@ -302,7 +302,7 @@ def test_notify_on_read_failure_sends_fixed_text_once(paired, capsys, monkeypatc
 
 
 @pytest.mark.platforms("linux")
-@pytest.mark.parametrize("case", ["success", "no_flag", "status"])
+@pytest.mark.parametrize("case", ["success", "no_flag"])
 def test_notify_only_for_failed_read_with_flag(paired, capsys, monkeypatch, tmp_path, case):
     from hermes_keepassxc import envhelper
     home, start = paired
@@ -310,10 +310,21 @@ def test_notify_only_for_failed_read_with_flag(paired, capsys, monkeypatch, tmp_
     write_config(home)
     script = fake_notifier(tmp_path)
     monkeypatch.setattr(envhelper, "NOTIFY_SEND", (str(script),))
-    argv = {"success": ["read", "--notify"], "no_flag": ["read"], "status": ["status", "--notify"]}[case]
+    argv = {"success": ["read", "--notify"], "no_flag": ["read"]}[case]
     code, _, _ = run(capsys, *argv, "--home", str(home))
     assert code == (0 if case == "success" else 2)
     assert not (tmp_path / "notify-send.args").exists()
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("action", ["status", "associate", "consent", "remove", "map-list", "map-add", "map-remove"])
+def test_notify_rejected_for_non_read_actions(paired, capsys, action):
+    home, start = paired
+    server = start()
+    write_config(home)
+    with pytest.raises(SystemExit) as exc:
+        run(capsys, action, "--notify", "--home", str(home))
+    assert exc.value.code == 2 and not server.actions
 
 
 @pytest.mark.platforms("linux")

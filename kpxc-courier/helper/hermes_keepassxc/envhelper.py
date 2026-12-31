@@ -807,8 +807,8 @@ def main(argv=None):
     parser.add_argument("--entries-have-urls", action="store_true", help="map-add: confirm URLs on all mapped entries")
     parser.add_argument("--no-consent", action="store_true", help="map-add: defer consent; blocks all automatic reads")
     args = parser.parse_args(argv)
-    if args.notify and (args.action in MAP_EDITS or args.action == "map-list"):
-        parser.error("--notify is not valid for mapping commands")
+    if args.notify and args.action != "read":
+        parser.error("--notify is only valid with read")
     if args.name is not None and args.action not in MAP_EDITS:
         parser.error("--name requires a map edit")
     if args.action != "map-add" and (args.uuid is not None or args.group is not None
