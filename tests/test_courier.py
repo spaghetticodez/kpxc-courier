@@ -193,13 +193,37 @@ def test_killed_helper_is_internal_and_returns_nothing(helper, home):
 
 
 @pytest.mark.platforms("linux")
-def test_slow_helper_times_out_within_the_fetch_budget(helper, home):
-    helper(stdout='FIXTURE_API_KEY="fixture-value-1"\n', sleep=5)
+def test_fetch_deadline_never_caps_the_helper_timeout(helper, home, monkeypatch):
+    """The helper's env.json deadline (max 10s) must not be cut short by a smaller plugin timeout."""
+    calls = []
+    real = courier.run_secret_cli
+
+    def spy(argv, **kwargs):
+        calls.append(kwargs)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(courier, "run_secret_cli", spy)
+    helper(stdout='FIXTURE_API_KEY="fixture-value-1"\n')
     source = CourierSource()
-    config = cfg(helper, timeout_seconds=0.5)
-    result = source.fetch(config, home)
+    assert source.fetch_timeout_seconds(cfg(helper, timeout_seconds=0.5)) == 12
+    assert source.fetch(cfg(helper, timeout_seconds=0.5), home).ok
+    assert calls == [{"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 10}]
+    assert source.fetch_timeout_seconds(cfg(helper, timeout_seconds=20)) == 22
+    assert source.fetch(cfg(helper, timeout_seconds=20), home).ok
+    assert calls[-1] == {"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 20}
+
+
+@pytest.mark.platforms("linux")
+def test_helper_timeout_exception_is_timeout_kind(helper, home, monkeypatch):
+    import subprocess
+
+    def raise_timeout(argv, **kwargs):
+        raise RuntimeError("timed out") from subprocess.TimeoutExpired(argv, 1)
+
+    monkeypatch.setattr(courier, "run_secret_cli", raise_timeout)
+    helper(stdout='FIXTURE_API_KEY="fixture-value-1"\n')
+    result = CourierSource().fetch(cfg(helper, timeout_seconds=0.5), home)
     assert not result.ok and not result.secrets and result.error_kind is ErrorKind.TIMEOUT
-    assert source.fetch_timeout_seconds(config) > 0.5
 
 
 @pytest.mark.platforms("linux")
@@ -327,7 +351,7 @@ def test_notify_flag_and_grace_only_for_boolean_true(helper, home, monkeypatch, 
     (argv, options), = calls
     assert result.ok and result.secrets == {"FIXTURE_API_KEY": "fixture-value-1"}
     assert helper.seen()["argv"] == expected and argv[4:] == expected
-    assert options == {"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 4 + (1.25 if opted_in else 0)}
+    assert options == {"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 10 + (1.25 if opted_in else 0)}
 
 
 @pytest.mark.platforms("linux")
@@ -348,4 +372,4 @@ def test_notified_read_failure_keeps_receipt_category(helper, home, monkeypatch)
     assert result.error == "KeePassXC read failed: locked."
     assert "fixture" not in result.error and "notify" not in result.error
     assert helper.seen()["argv"] == ["read", "--notify", "--home", str(home)]
-    assert calls == [{"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 4 + 1.25}]
+    assert calls == [{"allow_env": ("XDG_RUNTIME_DIR",), "timeout": 10 + 1.25}]

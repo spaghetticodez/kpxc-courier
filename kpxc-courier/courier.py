@@ -26,6 +26,10 @@ RECEIPT_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2
 MAX_RECEIPT = 512
 DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 30.0
+# The helper's own deadline in env.json is capped at 10s (helper config.timeout).
+# The outer deadline must never cut the helper short, so plugin values below 10
+# behave as 10; a larger plugin value still governs.
+HELPER_TIMEOUT_MAX = 10.0
 # The helper's notify-send deadline is 1s and runs only after a failed read. This grace is not part of
 # the read deadline: without it, a failure at the end of timeout_seconds becomes a courier timeout.
 NOTIFY_GRACE = 1.25
@@ -75,6 +79,11 @@ def timeout_seconds(cfg):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= MAX_TIMEOUT:
         return DEFAULT_TIMEOUT
     return float(value)
+
+
+def deadline(cfg, grace):
+    """Outer deadline: never below the helper's own maximum, plus the caller's grace."""
+    return max(timeout_seconds(cfg), HELPER_TIMEOUT_MAX) + grace
 
 
 def _receipt(home, name, *, identity_only=False):
@@ -180,14 +189,15 @@ class CourierSource(SecretSource):
         return isinstance(cfg, dict) and cfg.get("enabled") is True
 
     def fetch_timeout_seconds(self, cfg):
-        return timeout_seconds(cfg if isinstance(cfg, dict) else {}) + 2
+        return deadline(cfg if isinstance(cfg, dict) else {}, grace=2)
 
     def config_schema(self):
         return {
             "enabled": {"description": "Master switch", "default": False},
             "python": {"description": "Absolute path to bin/python of the helper venv (Python 3.14 with PyNaCl)",
                        "default": ""},
-            "timeout_seconds": {"description": f"Helper deadline, above 0 and at most {MAX_TIMEOUT:g}",
+            "timeout_seconds": {"description": f"Outer deadline, above 0 and at most {MAX_TIMEOUT:g}; the "
+                                               "helper's env.json timeout (max 10) is always honoured",
                                 "default": DEFAULT_TIMEOUT},
             "override_existing": {"description": "Resolved values overwrite .env/shell values", "default": False},
             "notify": {"description": "Desktop notice when a read fails", "default": False},
@@ -210,9 +220,9 @@ class CourierSource(SecretSource):
             if cfg.get("notify") is True:
                 command.append("--notify")
             command += ["--home", str(home_path)]
-            deadline = timeout_seconds(cfg) + (NOTIFY_GRACE if cfg.get("notify") is True else 0)
+            deadline_value = deadline(cfg, grace=NOTIFY_GRACE if cfg.get("notify") is True else 0)
             proc = run_secret_cli([str(python), "-I", "-B", str(HELPER_DIR), *command],
-                                  allow_env=("XDG_RUNTIME_DIR",), timeout=deadline)
+                                  allow_env=("XDG_RUNTIME_DIR",), timeout=deadline_value)
         except RuntimeError as exc:
             if isinstance(exc.__cause__, subprocess.TimeoutExpired):
                 return FetchResult().fail("KeePassXC helper timed out.", ErrorKind.TIMEOUT)
@@ -396,7 +406,7 @@ def cli_main(args):
     try:
         # A first add may also need a group lookup before the 120-second consent budget.
         proc = run_secret_cli([str(python), "-I", "-B", str(HELPER_DIR), *argv, "--home", str(get_hermes_home())],
-                              allow_env=("XDG_RUNTIME_DIR",), timeout=130.0 if dialog else timeout_seconds(cfg) + 2)
+                              allow_env=("XDG_RUNTIME_DIR",), timeout=130.0 if dialog else deadline(cfg, grace=2))
     except RuntimeError as exc:
         reason = "timed out" if isinstance(exc.__cause__, subprocess.TimeoutExpired) else "could not start"
         print(f"kpxc: helper {reason}. Check the profile before retrying.", file=sys.stderr)

@@ -101,7 +101,7 @@ def test_dialog_warning_and_deadline_before_launch(profile, helper, home, monkey
     assert cmd[4:] == courier.helper_args(parsed) + ["--home", str(home)]
     assert ("KeePassXC window" in warning) is dialog
     assert options["allow_env"] == ("XDG_RUNTIME_DIR",)
-    assert options["timeout"] == (130 if dialog else courier.DEFAULT_TIMEOUT + 2)
+    assert options["timeout"] == (130 if dialog else 12)
 
 
 @pytest.mark.parametrize("value", [None, "relative/python", "/bad\x00path", 42])
@@ -129,7 +129,13 @@ def test_bad_action_cannot_invoke_read(profile, helper):
     assert not helper.seen_path.exists()
 
 
-def test_timeout_is_bounded_and_no_partial_output_survives(profile, helper, capsys):
+def test_timeout_is_bounded_and_no_partial_output_survives(profile, helper, capsys, monkeypatch):
+    import subprocess
+
+    def raise_timeout(argv, **kwargs):
+        raise RuntimeError("timed out") from subprocess.TimeoutExpired(argv, 1)
+
+    monkeypatch.setattr(courier, "run_secret_cli", raise_timeout)
     helper(stdout="synthetic-canary", sleep=5)
     profile["timeout_seconds"] = 0.1
     assert courier.cli_main(parse("status")) == 2
