@@ -21,9 +21,14 @@ def crashes_without_url(client):
     return client.version in URLLESS_CRASH_VERSIONS
 
 
+def version_unknown(client):
+    """No usable version string: the reply may predate or change the field, so do not guess."""
+    return getattr(client, "version_unknown", False)
+
+
 def refuse_urlless_crash(client, cfg):
     """Fail closed before any entry lookup unless the configuration states that mapped entries have URLs."""
-    if crashes_without_url(client) and cfg.get("entries_have_urls") is not True:
+    if (crashes_without_url(client) or version_unknown(client)) and cfg.get("entries_have_urls") is not True:
         raise KeePassError("keepassxc_bug")
 
 
@@ -36,6 +41,7 @@ def authenticated(home, budget):
             raise KeePassError("association")
         version = reply.get("version")  # KeePassXC sends it in every encrypted reply
         client.version = version if isinstance(version, str) else None
+        client.version_unknown = not isinstance(version, str)
         reply = client.request("test-associate", id=association["id"], key=association["key"])
         identity(reply, association, required=True)
         yield client, association

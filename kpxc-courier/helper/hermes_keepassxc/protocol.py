@@ -107,6 +107,8 @@ class Client:
         self.decoder = codecs.getincrementaldecoder("utf-8")("strict")
         self.client_id = encode(os.urandom(16))
         self.runtime = runtime
+        self.version = None
+        self.version_unknown = True
 
     def __repr__(self):
         return "<KeePassXC Client>"

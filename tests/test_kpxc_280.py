@@ -63,13 +63,27 @@ def test_stated_entries_are_read_on_2_8_0(paired):
 
 
 @pytest.mark.platforms("linux")
-@pytest.mark.parametrize("version", ["2.7.12", "2.8.1", "2.8.0-snapshot", None, ["2.8.0"], 280])
+@pytest.mark.parametrize("version", ["2.7.12", "2.8.1", "2.8.0-snapshot"])
 def test_other_versions_are_not_refused(paired, version):
     home, start = paired
     server = start()
     server.version, server.urlless = version, {ENTRY}
     assert direct_read(home, CFG) == {ENTRY: SYNTHETIC}
     assert not server.crashed
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("version", [None, ["2.8.0"], 280])
+def test_unknown_version_is_refused_before_the_lookup(paired, version):
+    home, start = paired
+    server = start()
+    server.version, server.urlless = version, {ENTRY}
+    with pytest.raises(KeePassError) as error:
+        direct_read(home, CFG)
+    assert error.value.category == CATEGORY
+    assert "get-logins" not in server.actions and not server.crashed
+    # The operator's URL statement still permits the lookup on an unknown version.
+    assert direct_read(home, {**CFG, ACK: True}) == {ENTRY: SYNTHETIC}
 
 
 @pytest.mark.parametrize("value", ["true", 1, 0, None, [], {}])
