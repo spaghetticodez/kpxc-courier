@@ -1,6 +1,7 @@
 """Manual actions of the active profile; never make the secret-bearing read a CLI action."""
 import argparse
 import io
+from pathlib import Path
 import sys
 
 import pytest
@@ -120,6 +121,25 @@ def test_never_forward_unexpected_output(profile, helper, capsys, rc):
     assert result == (rc or 2)
     out, err = capsys.readouterr()
     assert not out and err and "synthetic-canary" not in err
+
+
+def test_manual_error_covers_every_helper_category():
+    import importlib.util
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location("_kpxc_manual_errors",
+                                                  Path(__file__).resolve().parents[1] /
+                                                  "kpxc-courier/helper/hermes_keepassxc/errors.py")
+    errors = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(errors)
+    generic = "Helper failed. Check the pairing, mapping and KeePassXC window before retrying."
+    for message in errors.MESSAGES.values():
+        proc = SimpleNamespace(returncode=2, stderr=f"kpxc-courier helper: {message}\n", stdout="")
+        assert courier._manual_error(proc) != generic, message
+    for message in ("Unsafe approval record. Check the existing mapping and run consent before editing.",
+                    "Could not save the mapping. Check storage and retry."):
+        proc = SimpleNamespace(returncode=2, stderr=f"kpxc-courier helper: {message}\n", stdout="")
+        assert courier._manual_error(proc) != generic, message
 
 
 def test_bad_action_cannot_invoke_read(profile, helper):
