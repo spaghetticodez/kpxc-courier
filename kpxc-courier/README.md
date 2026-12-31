@@ -125,6 +125,16 @@ from 0.3.0 to 0.4.0.
 pycparser 3.12 instead of 3.0 in `helper/requirements.txt`. An existing helper venv keeps working;
 to match the new pins, create it again as in setup step 2. The pairing, map and approvals are kept.
 
+**From 0.4.1 to 0.4.2** nothing needs migrating either. The pairing, map, approvals and helper venv
+are kept. Four things behave differently:
+
+- The plugin waits for the helper for at least 10 s, the helper's own maximum. A smaller
+  `secrets.kpxc_courier.timeout_seconds` no longer stops the helper early.
+- The helper accepts `--notify` only with `read`.
+- An association file whose `version` is not the integer 1 is refused.
+- A KeePassXC reply without a version string is treated like 2.8.0: no entry is read until
+  `env.json` states `entries_have_urls`.
+
 Keep the existing pairing. While paused, run `hermes kpxc map list` and check every name and UUID.
 **Stop if you do not recognize the entire map.** Otherwise, with the intended database unlocked, run:
 
@@ -181,8 +191,9 @@ Use `/kpxc` for the last recorded result; silence does not mean success.
   not import PyNaCl or load the pairing key.
 - **Child process:** one helper run per load: the interpreter you configured, `-I -B`, the plugin's
   own `helper/` directory, argv only (no shell), stdin closed, an allowlisted environment plus
-  `XDG_RUNTIME_DIR` to find the socket. The plugin allows `timeout_seconds` plus 1.25 s only when
-  notices are enabled, to cover the notifier's 1 s deadline. Its output is parsed strictly;
+  `XDG_RUNTIME_DIR` to find the socket. The plugin stops the helper after the larger of its own
+  `timeout_seconds` and 10 s, the helper's maximum. It adds 1.25 s only when notices are enabled,
+  to cover the notifier's 1 s deadline. Its output is parsed strictly;
   its stderr is never printed. A native CLI action launches a separate manual helper with the same
   environment restrictions. The CLI checks its output format and uses fixed failure messages.
 - **Stored credential:** the helper, not the plugin, keeps the pairing key in
@@ -222,7 +233,7 @@ After fixing the problem, repeat setup step 6. Do not run the helper's `read` to
 | `busy` | Wait for the other helper operation to finish and retry; no need to pair again |
 | `association` | Check the profile and active database first. For a missing pairing, use `hermes kpxc associate`, review the map, then `hermes kpxc consent`. Do not unpair a working database to diagnose another. |
 | `state`, `protocol` | Stop and check private file ownership, permissions and the local KeePassXC instance. Do not delete the pairing or relax checks. |
-| `timeout` | Check for a pending dialog. If necessary adjust `timeout_seconds` in `env.json` (at most 10) and `secrets.kpxc_courier.timeout_seconds` (default 5, at most 30). |
+| `timeout` | Check for a pending dialog. If necessary raise `timeout_seconds` in `env.json` (at most 10). The plugin always waits at least that long; `secrets.kpxc_courier.timeout_seconds` (default 5, at most 30) matters only above 10. |
 | `config`, `scope` | Check `env.json`: `group`, `group_uuid`, entry UUIDs, modes `0700`/`0600` |
 | `keepassxc_bug`, or KeePassXC 2.8.0 closes when Hermes starts | KeePassXC 2.8.0 crashes on an entry without a URL. Give every mapped entry a URL, then add `"entries_have_urls": true` to `env.json` ([details](https://github.com/spaghetticodez/kpxc-courier/blob/main/docs/HELPER.md#keepassxc-280-mapped-entries-need-a-url)) |
 | `dependency` | PyNaCl is missing from the venv: repeat setup step 2 |

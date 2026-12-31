@@ -24,7 +24,8 @@ Setup is in the [plugin README](../kpxc-courier/README.md#setup). This page cove
 Both add forms accept `--group GROUP`, `--entries-have-urls` and `--no-consent`.
 Changes via Hermes require a terminal on stdin **in the parent**; this discourages accidental commands,
 not a guarantee of human consent. Direct helper calls do not have this check. The CLI allows 130 s
-for pairing, consent and normal adds; otherwise it allows the source timeout plus 2 s.
+for pairing, consent and normal adds; otherwise it allows the larger of the source timeout and
+10 s, plus 2 s.
 
 An enabled source can fetch at plugin discovery **before** the CLI parses arguments or checks for a
 terminal. Even `--help` and `map list` can trigger that fetch. To inspect mappings offline, use the
