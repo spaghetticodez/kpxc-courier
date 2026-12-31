@@ -132,6 +132,15 @@ def test_unsafe_runtime_and_state_ownership(tmp_path, monkeypatch):
         state.load(home)
 
 
+@pytest.mark.parametrize("bad_version", [True, 1.0, "1", None])
+def test_state_validate_rejects_non_int_version(tmp_path, bad_version):
+    home = tmp_path / "home"
+    home.mkdir()
+    value = {**ASSOCIATION, "version": bad_version, "home": str(home.resolve())}
+    with pytest.raises(KeePassError):
+        state.validate(value, home)
+
+
 @pytest.mark.platforms("linux")
 def test_directory_swap_before_publication_fails_closed(tmp_path, monkeypatch):
     home = tmp_path / "home"

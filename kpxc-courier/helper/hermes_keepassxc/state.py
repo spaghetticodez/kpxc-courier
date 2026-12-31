@@ -38,7 +38,7 @@ def directory(home, *, create=False):
 
 
 def validate(value, home):
-    if (not isinstance(value, dict) or value.get("version") != 1
+    if (not isinstance(value, dict) or type(value.get("version")) is not int or value.get("version") != 1
             or value.get("home") != str(Path(home).resolve())):
         raise KeePassError("association")
     for key in ("id", "hash"):
