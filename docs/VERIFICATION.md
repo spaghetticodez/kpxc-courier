@@ -3,6 +3,48 @@
 This page says what was run, on which versions, and what was not. A passing test against a synthetic
 socket is not the same thing as a run against a real KeePassXC window, so the two are listed separately.
 
+## 0.4.2: what changed and what was rerun
+
+0.4.2 changes plugin and helper code: six fixes from a review of this repository (issues 2 to 7).
+`helper/requirements.txt` is unchanged. The plugin README lists the four behaviour changes under
+"From 0.4.1 to 0.4.2". All runs below were made on 2026-12-31 on Linux x86_64 at `21ac38c`, the
+release commit, without networking and with disposable homes.
+
+| Run | Result | Receipt |
+|---|---|---|
+| Helper tests with no Hermes, on a venv built only from the two hash-locked requirements files | 350 passed, 15 Hermes-dependent skips; `ruff` clean | none (console) |
+| Full suite on Hermes 0.23.2 (`ae2a81ccc00e`), `scripts/ci-hermes.sh` in the pinned container | 602 passed, no skips; drift check 4 of 4 | none (console) |
+| Full suite on Hermes 1.1.2 (`d8778557d325`), same script | 599 passed, 3 expected failures, no skips; drift check 4 of 4 | none (console) |
+| Helper venv built offline from the committed requirements (Python 3.14.10) | PyNaCl 1.6.2, cffi 2.1.1, pycparser 3.12 | `BUILD-HELPER-VENV-KPXC-COURIER-VENV-21AC38C-21ac38c.json` |
+| Harness smoke and pretest (synthetic socket, no window) | passed | `GUI-042-smoke-h8dxn7lw.json`, `GUI-042-pretest-qdtaegir.json` |
+
+The expected failures are the same `secrets.command` parser cases as before. Upstream Hermes
+`main` moved during the day; the newest revision tested was `355036fdea3`, in the harness runs.
+
+### Real KeePassXC window
+
+An operator tested `21ac38c` in an isolated KeePassXC 2.8.0 session on Wayland
+(`GUI-042-gui-jesz61_n.json`). It used a fresh disposable database with two synthetic entries,
+both with URLs. The operator unlocked the database manually and approved the pairing and both
+entry requests in KeePassXC.
+
+- Pairing, the 2.8.0 URL guard and the first mapping passed. One value was delivered.
+- Adding the second entry with deferred consent blocked both values with `unapproved`. The
+  operator confirmed that no access dialog appeared. After approval, both values were delivered.
+- On Hermes 0.23.2, 1.1.2 and `355036fdea3`, fresh processes applied and redacted both values
+  while unlocked and applied neither while locked. `hermes kpxc status` returned 0 and 2
+  respectively, with the expected lock diagnostic. Both values were delivered after manual unlock.
+- The operator saved the database. After the harness restarted KeePassXC and the operator
+  unlocked it again, both values were delivered and the operator confirmed no new dialog.
+
+The run exited successfully and removed its temporary files. An earlier attempt the same evening
+ended before the first check because the window was closed by hand (`GUI-042-gui-vt59ybru.json`).
+
+**Not repeated for 0.4.2:** the desktop notification checks, the upgrade and rollback rehearsal and
+a fresh catalog installation. Early-boot notifications remain unverified. A reply without a version
+string (issue 5) and the other five fixes are covered by tests against the synthetic socket only;
+a real KeePassXC always sent its version in these runs.
+
 ## 0.4.1: what changed and what was rerun
 
 0.4.1 has the same plugin and helper code as 0.4.0. It changes the version in `plugin.yaml`, the
